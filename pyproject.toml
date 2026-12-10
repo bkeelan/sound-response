@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Sound Response: a Streamhouse for regional emergency operations (hackathon demo) on Confluent Cloud."
 readme = "README.md"
 authors = [
-    {name = "Brenner Heintz", email = "bheintz@confluent.io"},
+    {name = "bkeelan", email = "bkeelan@gmail.com"},
 ]
 license = {text = "Apache-2.0"}
 requires-python = ">=3.10"

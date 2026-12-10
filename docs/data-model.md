@@ -1,0 +1,67 @@
+# Sound Response data model
+
+The data contract every component builds against: generators and the ingest poller write these topics; Flink derives the rest; Lightning Tables serve them; agents and the console read them. Change this file first, then the code.
+
+Conventions (inherited from the quickstart): every topic is keyed, `'key.format' = 'raw'`, `'value.format' = 'avro-registry'`; source topics are upsert tables unless marked append; all timestamps are UTC `TIMESTAMP(3)`; names are business-readable, snake_case columns, kebab-case files. Synthetic data only; every facility, crew and shelter is fictional.
+
+## DRILL invariant
+
+Real and simulated events share topics and the pipeline. Two columns make that safe and they are never dropped:
+
+- `source STRING` — `USGS`, `NWS`, `WSDOT`, or `SIMULATED`.
+- `is_drill BOOLEAN` — `true` iff `source = 'SIMULATED'`.
+
+Every derived table (`facility_exposure`, `facility_state`, `zone_impact`, the changelog staging tables, `dispatches`, `sitreps`) carries both. Agent task strings carry `drill=true|false`; agent replies and sitrep text begin with `DRILL:` when true. A test fails any `CREATE` in `sql/` that lacks either column.
+
+## Source topics
+
+| topic | mode | key | columns |
+|---|---|---|---|
+| `hazard_raw` | append | `event_id` | `payload STRING` (one GeoJSON feature, verbatim), `source`, `fetched_at` |
+| `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes), `headline STRING`, `expires_at` |
+| `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (UGC, e.g. `WAZ558`), `county`, `criticality INT` (1 highest – 3), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
+| `crews` | upsert | `crew_id` | `type` (`STRUCTURAL`, `UTILITY`, `MEDICAL`), `status` (`AVAILABLE`, `EN_ROUTE`, `ON_SITE`), `lat`, `lon`, `home_base`, `assigned_facility_id` (nullable), `as_of` |
+| `crew_telemetry` | append | `crew_id` | `ts`, `lat`, `lon`, `speed_kph`, `heading` — every 5 s while `EN_ROUTE` |
+| `shelter_inventory` | upsert (versioned) | `shelter_id` | `name`, `lat`, `lon`, `capacity INT`, `available_spaces INT`, `as_of` — a new version every 15 s; readers take the latest `as_of` per shelter |
+| `structure_telemetry` | append | `facility_id` | `ts`, `accel_g DOUBLE` (peak acceleration in g over the 5 s window), `tilt_mrad DOUBLE` — bridges only |
+| `decisions` | append | `dispatch_id` | `decided_at`, `action` (`ACCEPT`, `REJECT`), `crew_id`, `facility_id`, `is_drill` — written by the console |
+
+The real feeds write only `hazard_raw`; Flink normalizes them into `hazard_events`. The drill generator writes `hazard_events` directly with `source = 'SIMULATED'`.
+
+Expiry is event-driven, not clock-driven, because Flink evaluates `CURRENT_TIMESTAMP` once per record and never retracts a row that later ages out. Every hazard row carries `expires_at`, and the writer also emits a final row for the same `event_id` with `severity = 'EXPIRED'` when the hazard ends: the drill generator at the scripted time, the poller when an NWS alert leaves the active list or a quake leaves the USGS one-hour window (payload `{"id": "<event_id>", "type": "expiry"}`). Flink turns that row into `exposure = 'NONE'` for the event, which drives `facility_state` back toward `OK`.
+
+## Derived tables (Flink)
+
+| table | mode | key | columns |
+|---|---|---|---|
+| `facility_exposure` | upsert | `facility_id || '>' || event_id` | `facility_id`, `event_id`, `kind`, `source`, `is_drill`, `distance_km`, `exposure` (`NONE`, `LOW`, `HIGH`), `exposed_at`, `expires_at` |
+| `bridge_anomalies` | append | `facility_id` | `ts`, `accel_g`, `is_anomaly BOOLEAN`, `score DOUBLE` (from `ML_DETECT_ANOMALIES`) |
+| `facility_state` | upsert | `facility_id` | `name`, `type`, `lat`, `lon`, `nws_zone`, `criticality`, `occupancy`, `risk` (`OK`, `WATCH`, `HIGH`), `top_event_id`, `top_kind`, `source`, `is_drill`, `since` |
+| `zone_impact` | upsert | `nws_zone` | `facilities_high`, `facilities_watch`, `people_exposed`, `crews_available`, `shelter_spaces`, `drill_facilities_high`, `real_facilities_high`, `updated_at` |
+| `facility_state_changes` | append | `facility_id` | `facility_id`, `risk`, `top_event_id`, `is_drill`, `source` — `TO_CHANGELOG` of `facility_state` |
+| `impacted_facilities` | append | `facility_id || '>' || top_event_id` | first `HIGH` per facility per event, `impacted_at` |
+| `dispatches` | upsert | `dispatch_id` (= `facility_id || '>' || event_id || '-O' || n`) | `facility_id`, `event_id`, `option_n INT`, `crew_id`, `eta_min INT`, `shelter_id` (nullable), `reason STRING`, `status` (`OFFERED`, `ACCEPTED`, `SUPERSEDED`), `is_drill`, `source`, `recommended_at`, `superseded_by` (nullable) |
+| `stale_dispatches` | append | `dispatch_id` | `stale_reason STRING`, `detected_at`, `is_drill` |
+| `sitreps` | upsert | `nws_zone` | `text STRING`, `facilities_high`, `dispatches_open`, `is_drill`, `written_at` |
+
+Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.8)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.5 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1, or a bridge anomaly during any active exposure; `WATCH` for other `LOW` exposure or an aftershock-swarm zone; else `OK`.
+
+## Drill clock
+
+T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
+
+| T+ | event |
+|---|---|
+| 0 | facilities, crews (20, all `AVAILABLE`), shelters (4) seeded; telemetry begins |
+| 3:00 | `QUAKE` M6.1, depth 25 km, epicenter ~12 km SW of Tacoma (`SIMULATED`) — ~14 facilities `HIGH` |
+| 3:00–5:00 | bridge sensors within the HIGH radius spike (`accel_g` 0.25–0.6) |
+| 10:00 | `QUAKE` M5.4 ~8 km NE of Olympia — one `HIGH` clinic whose nearest crew is already assigned to a school |
+| 16:00 | shelter S-02 `available_spaces` reaches 0 |
+| 25:00 | optional `ROAD` closure on a crew's route (`SIMULATED` unless WSDOT shows a real one) |
+| 40:00 | expiry rows for both quakes; telemetry returns to baseline; all facilities `OK` |
+
+## Agents
+
+- `dispatch_agent`: per `impacted_facilities` row; tools: RTCE `queryData`; task carries `facility_query`, `crews_query`, `shelters_query`, `nearby_query` (pre-filtered Lightning SQL, ≤ 60 rows each) and `drill=`. Reply: `O1_CREW=;O1_ETA_MIN=;O1_SHELTER=;O2_CREW=;O2_ETA_MIN=;O2_SHELTER=;WHY=` prefixed `DRILL:` when drilling.
+- Re-plan: same agent, per `stale_dispatches` row, task prefixed with `stale_reason`.
+- `sitrep_agent`: per `nws_zone` when `zone_impact` or `dispatches` change (debounced 2 min); reply is one paragraph prefixed `DRILL:` when drilling.
