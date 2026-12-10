@@ -2,7 +2,7 @@
 -- so readers order by as_of and take the newest row per shelter. The key is the shelter_id.
 CREATE TABLE IF NOT EXISTS shelter_inventory (
   `key` STRING NOT NULL,
-  name STRING,
+  `name` STRING,
   lat DOUBLE,
   lon DOUBLE,
   capacity INT,

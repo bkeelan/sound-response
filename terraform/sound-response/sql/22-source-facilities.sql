@@ -3,8 +3,8 @@
 -- so readers order by as_of and take the newest row per facility. The key is the facility_id.
 CREATE TABLE IF NOT EXISTS facilities (
   `key` STRING NOT NULL,
-  name STRING,
-  type STRING,
+  `name` STRING,
+  `type` STRING,
   lat DOUBLE,
   lon DOUBLE,
   nws_zone STRING,

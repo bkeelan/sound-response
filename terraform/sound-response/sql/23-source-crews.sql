@@ -3,7 +3,7 @@
 -- every version. assigned_facility_id is null while unassigned. The key is the crew_id.
 CREATE TABLE IF NOT EXISTS crews (
   `key` STRING NOT NULL,
-  type STRING,
+  `type` STRING,
   status STRING,
   lat DOUBLE,
   lon DOUBLE,

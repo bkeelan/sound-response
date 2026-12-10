@@ -56,12 +56,13 @@ def write_tfvars_file(tfvars_path: Path, content: str) -> bool:
 
 # Regions whose deployments use a Dedicated Kafka cluster, which the hotel webhook connector
 # needs. Every other region gets Standard. TF_VAR_kafka_cluster_type overrides this.
-DEDICATED_CLUSTER_REGIONS = frozenset({"us-west-2"})
 
 
 def kafka_cluster_type(region: str, override: str | None = None) -> str:
-    """The Kafka cluster type for a deployment: the override if set, else by region."""
-    return override or ("dedicated" if region in DEDICATED_CLUSTER_REGIONS else "standard")
+    """The Kafka cluster type for a deployment: the override if set, else Basic (the cheapest type
+    Lightning Tables supports; Flink and RTCE on Basic are unverified, so `--cluster-type standard`
+    is the fallback)."""
+    return override or "basic"
 
 
 def generate_core_tfvars_content(

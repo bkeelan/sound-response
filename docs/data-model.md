@@ -65,3 +65,7 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 - `dispatch_agent`: per `impacted_facilities` row; tools: RTCE `queryData`; task carries `facility_query`, `crews_query`, `shelters_query`, `nearby_query` (pre-filtered Lightning SQL, ≤ 60 rows each) and `drill=`. Reply: `O1_CREW=;O1_ETA_MIN=;O1_SHELTER=;O2_CREW=;O2_ETA_MIN=;O2_SHELTER=;WHY=` prefixed `DRILL:` when drilling.
 - Re-plan: same agent, per `stale_dispatches` row, task prefixed with `stale_reason`.
 - `sitrep_agent`: per `nws_zone` when `zone_impact` or `dispatches` change (debounced 2 min); reply is one paragraph prefixed `DRILL:` when drilling.
+
+## Naming note
+
+`name`, `type` and `action` are Flink reserved words, so the SQL writes them as `` `name` ``, `` `type` ``, `` `action` `` and Lightning queries as `"name"`, `"type"`, `"action"` (the same treatment the quickstart gives `key`). Avro field names are unaffected.

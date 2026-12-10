@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS decisions (
   `key` STRING NOT NULL,
   decided_at TIMESTAMP(3),
-  action STRING,
+  `action` STRING,
   crew_id STRING,
   facility_id STRING,
   is_drill BOOLEAN NOT NULL
