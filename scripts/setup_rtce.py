@@ -869,8 +869,8 @@ def _lightning_literal(value) -> str:
 
 
 # Lightning keeps every version of an upsert row, so tables listed here are read newest first (topic -> ordering
-# column): the first rows are each key's current one. Empty until the Sound Response topics define an `as_of`.
-NEWEST_FIRST: dict[str, str] = {}
+# column): the first rows are each key's current one. Mirrors terraform/sound-response's newest_first_topics output.
+NEWEST_FIRST: dict[str, str] = {"shelter_inventory": "as_of", "crews": "as_of", "facilities": "as_of"}
 
 
 def _build_lightning_query(
