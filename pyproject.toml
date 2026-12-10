@@ -39,6 +39,7 @@ setup-rtce = "scripts.setup_rtce:main"
 lightning-table = "scripts.lightning_table:main"
 drill = "scripts.drill:main"
 hazard-ingest = "scripts.hazard_ingest:main"
+console = "scripts.console:main"
 
 [project.urls]
 Repository = "https://github.com/bkeelan/sound-response"
