@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sound Response dispatch console</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div id="drill-banner" hidden>DRILL IN PROGRESS &mdash; simulated events are marked DRILL</div>
+  <header><h1>Sound Response dispatch console</h1><span id="status">connecting&hellip;</span></header>
+  <main>
+    <div id="map"></div>
+    <aside>
+      <section><h2>Zone impact</h2><div id="zones" class="tiles"></div></section>
+      <section><h2>Dispatch feed</h2><div id="dispatches"></div></section>
+      <section><h2>Situation reports</h2><div id="sitreps"></div></section>
+      <section id="legend"><h2>Legend</h2>
+        <div><i class="dot ok"></i>Facility OK <i class="dot watch"></i>Watch <i class="dot high"></i>High risk</div>
+        <div><i class="sw solid"></i>Real hazard <i class="sw drill"></i>Simulated hazard (DRILL)</div>
+        <div><i class="crew-sw"></i>Response crew <i class="ring-sw"></i>Shelter (ring = space available)</div>
+      </section>
+    </aside>
+  </main>
+  <footer id="attribution" hidden>Hazards: USGS, NWS</footer>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

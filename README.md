@@ -110,6 +110,15 @@ uv run drill --drill --reset                    # tombstone everything the drill
 
 The same commands work in Windows PowerShell. Without `--drill` the command prints a banner and exits. `--seed-only` writes just the facilities, crews and shelters, `--resume` continues on the original clock, and `--with-road` adds the T+25:00 road closure.
 
+## Run the console
+
+```bash
+uv run drill --drill --dry-run tmp/drill-dry-run --speed 1000   # offline data, no Confluent Cloud
+uv run console --fake tmp/drill-dry-run                         # http://127.0.0.1:8000
+```
+
+The same commands work in Windows PowerShell. Without `--fake`, `uv run console` reads the deployed Lightning Tables with the Global API key from `credentials.env` and writes operator ACCEPT/REJECT decisions to the `decisions` topic. It binds to 127.0.0.1 and has no login; keep it that way. Hazard attribution (USGS, NWS) appears only while a real hazard is on the map.
+
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:

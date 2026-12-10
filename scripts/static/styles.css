@@ -1,0 +1,27 @@
+:root { --ok:#2e8b57; --watch:#d9a400; --high:#c62828; --drill:#6a1b9a; --bg:#f4f5f7; --fg:#1d232b; --card:#fff; }
+@media (prefers-color-scheme: dark) { :root { --bg:#161a20; --fg:#e6e9ee; --card:#202630; } }
+* { box-sizing: border-box; }
+body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; height:100vh; }
+#drill-banner { background:var(--drill); color:#fff; font-weight:700; text-align:center; padding:6px; letter-spacing:.04em; }
+header { display:flex; justify-content:space-between; align-items:baseline; padding:6px 12px; }
+h1 { font-size:16px; margin:0; } h2 { font-size:13px; margin:0 0 6px; text-transform:uppercase; opacity:.7; }
+main { flex:1; display:flex; min-height:0; }
+#map { flex:1; }
+aside { width:340px; overflow-y:auto; padding:8px; display:flex; flex-direction:column; gap:10px; }
+aside section { background:var(--card); border-radius:6px; padding:8px; }
+.tiles { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.tile { border:1px solid #8884; border-radius:4px; padding:4px 6px; font-size:12px; }
+.tile b { display:block; }
+.card { border-bottom:1px solid #8883; padding:4px 0; font-size:12px; }
+.card button { margin-right:4px; }
+.empty { opacity:.6; font-style:italic; }
+.drill-tag { background:var(--drill); color:#fff; border-radius:3px; padding:0 4px; font-size:11px; font-weight:700; }
+footer { padding:4px 12px; font-size:12px; opacity:.8; }
+.dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin:0 4px 0 8px; }
+.dot.ok { background:var(--ok); } .dot.watch { background:var(--watch); } .dot.high { background:var(--high); }
+.sw { display:inline-block; width:18px; height:10px; margin:0 4px 0 8px; border:2px solid var(--high); }
+.sw.drill { border:2px dashed var(--drill); background:repeating-linear-gradient(45deg,#6a1b9a33 0 3px,transparent 3px 6px); }
+.crew-sw { display:inline-block; width:10px; height:10px; background:#1565c0; transform:rotate(45deg); margin:0 6px 0 8px; }
+.ring-sw { display:inline-block; width:10px; height:10px; border:3px solid #00838f; border-radius:50%; margin:0 6px 0 8px; }
+.crew-icon { background:#1565c0; border:2px solid #fff; width:14px; height:14px; transform:rotate(45deg); }
+.drill-label { color:var(--drill); font-weight:700; font-size:11px; background:#fffd; padding:0 3px; border-radius:3px; white-space:nowrap; }
