@@ -1,0 +1,121 @@
+facility_id,name,type,lat,lon,nws_zone,county,criticality,occupancy,is_fictional
+F-001,Spruce Community Shelter,SHELTER,47.6055,-122.1248,WAZ314,King,1,0,true
+F-002,Pebblecreek Middle School,SCHOOL,47.7188,-122.3956,WAZ315,King,3,666,true
+F-003,Ridgeway Ridge Clinic,CLINIC,47.7178,-122.3001,WAZ315,King,1,146,true
+F-004,Birchwood Flats Health Clinic,CLINIC,47.7167,-122.3054,WAZ315,King,1,69,true
+F-005,Upland Elementary,SCHOOL,47.7129,-122.3736,WAZ315,King,3,626,true
+F-006,Northgate Flats Substation,SUBSTATION,47.7067,-122.3228,WAZ315,King,1,2,true
+F-007,Ravenscroft Ridge Substation,SUBSTATION,47.6410,-122.0789,WAZ314,King,1,4,true
+F-008,Kelp Elementary,SCHOOL,47.6335,-122.1605,WAZ314,King,3,378,true
+F-009,Zephyr Bridge,BRIDGE,47.6282,-122.0580,WAZ314,King,2,0,true
+F-010,Cedar Hollow Substation,SUBSTATION,47.5965,-122.1818,WAZ314,King,2,3,true
+F-011,Hazel Hollow Clinic,CLINIC,47.5936,-122.3913,WAZ315,King,1,26,true
+F-012,Alder Academy,SCHOOL,47.5900,-122.0716,WAZ314,King,2,295,true
+F-013,Brackish Point Clinic,CLINIC,47.5848,-122.0832,WAZ314,King,1,35,true
+F-014,Pinecone Elementary,SCHOOL,47.5846,-122.3379,WAZ315,King,2,552,true
+F-015,Osprey Middle School,SCHOOL,47.5814,-122.0509,WAZ314,King,3,879,true
+F-016,Mistral Middle School,SCHOOL,47.5738,-122.3899,WAZ316,King,3,900,true
+F-017,Thistle Pump Station,PUMP_STATION,47.5638,-122.3400,WAZ316,King,2,0,true
+F-018,Gannet Pump Station,PUMP_STATION,47.5546,-122.3069,WAZ316,King,2,2,true
+F-019,Sparrow Flats Clinic,CLINIC,47.5399,-122.2881,WAZ316,King,2,139,true
+F-020,Vesper Operations Depot,DEPOT,47.5311,-122.3257,WAZ316,King,2,19,true
+F-021,Kingfisher Academy,SCHOOL,47.5186,-122.2990,WAZ316,King,3,892,true
+F-022,Fernbrook Pump Station,PUMP_STATION,47.5156,-122.3111,WAZ316,King,2,6,true
+F-023,Otter Run Substation,SUBSTATION,47.5095,-122.3149,WAZ316,King,1,3,true
+F-024,Yarrow Pump Station,PUMP_STATION,47.5076,-122.2941,WAZ316,King,2,0,true
+F-025,Madrona Bridge,BRIDGE,47.5061,-122.3291,WAZ316,King,2,0,true
+F-026,Lupine Middle School,SCHOOL,47.4467,-122.2229,WAZ316,King,2,232,true
+F-027,Sorrel Run Health Clinic,CLINIC,47.4460,-122.2091,WAZ316,King,1,51,true
+F-028,Gullcove Academy,SCHOOL,47.4315,-122.1587,WAZ316,King,2,362,true
+F-029,Kestrel Point Health Clinic,CLINIC,47.4228,-122.2612,WAZ316,King,1,99,true
+F-030,Linden Middle School,SCHOOL,47.4228,-122.2352,WAZ316,King,3,239,true
+F-031,Fiddlehead Hollow Health Clinic,CLINIC,47.4093,-122.2790,WAZ316,King,1,70,true
+F-032,Jetty Middle School,SCHOOL,47.3742,-122.2509,WAZ316,King,3,704,true
+F-033,Eddy Pump Station,PUMP_STATION,47.3606,-122.2368,WAZ316,King,2,1,true
+F-034,Whimbrel Middle School,SCHOOL,47.3549,-122.2493,WAZ316,King,3,522,true
+F-035,Flint Glade Substation,SUBSTATION,47.3462,-122.2677,WAZ316,King,2,3,true
+F-036,Pewter Flats Substation,SUBSTATION,47.3363,-122.2560,WAZ316,King,1,0,true
+F-037,Glen Point Substation,SUBSTATION,47.3361,-122.2890,WAZ316,King,2,3,true
+F-038,Indigo Pump Station,PUMP_STATION,47.3042,-122.1659,WAZ316,King,2,6,true
+F-039,Umber Community Shelter,SHELTER,47.3051,-122.2369,WAZ316,Pierce,1,0,true
+F-040,Nettle Flats Substation,SUBSTATION,47.3391,-122.2351,WAZ316,Pierce,2,4,true
+F-041,Stillwater Bridge,BRIDGE,47.3360,-122.2066,WAZ316,Pierce,2,0,true
+F-042,Emberly Bend Substation,SUBSTATION,47.3221,-122.1994,WAZ316,Pierce,2,4,true
+F-043,Rushing Hollow Substation,SUBSTATION,47.3180,-122.2302,WAZ316,Pierce,1,2,true
+F-044,Aspen Pump Station,PUMP_STATION,47.3119,-122.2255,WAZ316,Pierce,2,2,true
+F-045,Elderflower Hollow Substation,SUBSTATION,47.2938,-122.2469,WAZ316,Pierce,2,0,true
+F-046,Wrenfield Elementary,SCHOOL,47.2840,-122.1763,WAZ316,Pierce,3,259,true
+F-047,Dogwood Glade Substation,SUBSTATION,47.2787,-122.3970,WAZ316,Pierce,2,3,true
+F-048,Larkspur Bend Health Clinic,CLINIC,47.2326,-122.2332,WAZ316,Pierce,2,146,true
+F-049,Tern Elementary,SCHOOL,47.2248,-122.2494,WAZ316,Pierce,3,658,true
+F-050,Drift Cove Clinic,CLINIC,47.2229,-122.3090,WAZ316,Pierce,2,97,true
+F-051,Huckleberry Cove Substation,SUBSTATION,47.2215,-122.5171,WAZ316,Pierce,2,2,true
+F-052,Clover Run Health Clinic,CLINIC,47.2176,-122.2918,WAZ316,Pierce,2,112,true
+F-053,Vetch Ridge Clinic,CLINIC,47.2158,-122.2068,WAZ316,Pierce,2,120,true
+F-054,Juniper Elementary,SCHOOL,47.2045,-122.3368,WAZ316,Pierce,3,403,true
+F-055,Jasper Middle School,SCHOOL,47.1984,-122.4681,WAZ316,Pierce,3,216,true
+F-056,Sawtooth Hollow Health Clinic,CLINIC,47.1982,-122.2528,WAZ316,Pierce,2,103,true
+F-057,Sandpiper Cove Health Clinic,CLINIC,47.1942,-122.5341,WAZ316,Pierce,1,46,true
+F-058,Harrow Ridge Substation,SUBSTATION,47.1906,-122.5412,WAZ316,Pierce,2,4,true
+F-059,Lantern Elementary,SCHOOL,47.1877,-122.2597,WAZ316,Pierce,2,363,true
+F-060,Wagtail Ridge Health Clinic,CLINIC,47.1856,-122.5286,WAZ316,Pierce,1,147,true
+F-061,Foxtail Operations Depot,DEPOT,47.1846,-122.5231,WAZ316,Pierce,2,15,true
+F-062,Plover Flats Clinic,CLINIC,47.1800,-122.2241,WAZ316,Pierce,1,126,true
+F-063,Copper Glade Clinic,CLINIC,47.1757,-122.5225,WAZ316,Pierce,1,51,true
+F-064,Bellflower Middle School,SCHOOL,47.1599,-122.5348,WAZ316,Pierce,3,450,true
+F-065,Reedbank Bridge,BRIDGE,47.1580,-122.5128,WAZ316,Pierce,2,0,true
+F-066,Tamarack Pump Station,PUMP_STATION,47.1544,-122.1829,WAZ316,Pierce,2,2,true
+F-067,Amber Bend Clinic,CLINIC,47.1505,-122.3402,WAZ316,Pierce,2,132,true
+F-068,Trillium Pump Station,PUMP_STATION,47.1488,-122.5228,WAZ316,Pierce,2,1,true
+F-069,Bracken Pump Station,PUMP_STATION,47.1390,-122.5144,WAZ316,Pierce,2,1,true
+F-070,Tidewater Bridge,BRIDGE,47.1254,-122.4885,WAZ316,Pierce,2,0,true
+F-071,Quill Bridge,BRIDGE,47.1144,-122.5240,WAZ316,Pierce,2,0,true
+F-072,Marlow Elementary,SCHOOL,47.1129,-122.5772,WAZ316,Pierce,2,555,true
+F-073,Oakhurst Pump Station,PUMP_STATION,47.0768,-122.2770,WAZ316,Pierce,2,1,true
+F-074,Nightjar Flats Substation,SUBSTATION,47.0477,-122.0921,WAZ308,Pierce,2,3,true
+F-075,Tulip Hollow Clinic,CLINIC,47.0200,-122.2644,WAZ316,Pierce,2,21,true
+F-076,Hollis Middle School,SCHOOL,46.9615,-122.1480,WAZ308,Pierce,3,386,true
+F-077,Lichen Community Shelter,SHELTER,46.9827,-122.5183,WAZ309,Thurston,1,0,true
+F-078,Salal Pump Station,PUMP_STATION,47.1090,-122.8121,WAZ317,Thurston,2,2,true
+F-079,Meadowlark Elementary,SCHOOL,47.1030,-122.8078,WAZ317,Thurston,3,272,true
+F-080,Garnet Hollow Clinic,CLINIC,47.0945,-122.8037,WAZ317,Thurston,1,69,true
+F-081,Rowan Elementary,SCHOOL,47.0928,-122.9994,WAZ317,Thurston,2,531,true
+F-082,Knoll Cove Substation,SUBSTATION,47.0888,-122.8101,WAZ317,Thurston,2,4,true
+F-083,Cranberry Middle School,SCHOOL,47.0802,-122.8318,WAZ317,Thurston,3,830,true
+F-084,Basalt Pump Station,PUMP_STATION,47.0723,-122.9827,WAZ317,Thurston,2,0,true
+F-085,Slate Academy,SCHOOL,47.0489,-122.9504,WAZ317,Thurston,3,760,true
+F-086,Quartz Academy,SCHOOL,47.0126,-122.7167,WAZ317,Thurston,3,784,true
+F-087,Sedge Middle School,SCHOOL,47.0011,-122.8049,WAZ317,Thurston,2,372,true
+F-088,Quillen Hollow Health Clinic,CLINIC,46.9925,-122.5367,WAZ309,Thurston,1,107,true
+F-089,Mossy Cove Substation,SUBSTATION,46.9924,-122.9070,WAZ317,Thurston,2,1,true
+F-090,Marrow Bend Clinic,CLINIC,46.9915,-122.9389,WAZ317,Thurston,2,72,true
+F-091,Egret Hollow Substation,SUBSTATION,46.9906,-122.5005,WAZ309,Thurston,2,3,true
+F-092,Foxglove Run Clinic,CLINIC,46.9887,-122.5445,WAZ309,Thurston,1,99,true
+F-093,Orchard Ridge Clinic,CLINIC,46.9785,-122.5858,WAZ309,Thurston,1,28,true
+F-094,Ironbark Middle School,SCHOOL,46.9752,-122.5753,WAZ309,Thurston,2,711,true
+F-095,Brindle Operations Depot,DEPOT,46.9682,-122.5704,WAZ309,Thurston,2,12,true
+F-096,Ivy Middle School,SCHOOL,46.9628,-122.8248,WAZ317,Thurston,2,253,true
+F-097,Driftwood Bridge,BRIDGE,46.9524,-122.6602,WAZ309,Thurston,2,0,true
+F-098,Heron Ridge Substation,SUBSTATION,46.9383,-122.5381,WAZ309,Thurston,2,3,true
+F-099,Yew Pump Station,PUMP_STATION,46.9302,-122.6289,WAZ309,Thurston,2,3,true
+F-100,Nutmeg Pump Station,PUMP_STATION,46.9256,-122.5392,WAZ309,Thurston,2,5,true
+F-101,Willowmere Middle School,SCHOOL,46.9253,-122.6403,WAZ309,Thurston,2,577,true
+F-102,Dunmore Elementary,SCHOOL,46.9025,-122.6495,WAZ309,Thurston,3,469,true
+F-103,Spruce Creek Community Shelter,SHELTER,47.7182,-122.5782,WAZ323,Kitsap,1,0,true
+F-104,Pebblecreek Creek Middle School,SCHOOL,47.7406,-122.6307,WAZ323,Kitsap,3,168,true
+F-105,Ridgeway Creek Middle School,SCHOOL,47.7354,-122.5974,WAZ323,Kitsap,2,809,true
+F-106,Birchwood Creek Flats Substation,SUBSTATION,47.6958,-122.7717,WAZ321,Kitsap,2,3,true
+F-107,Upland Creek Elementary,SCHOOL,47.6774,-122.5365,WAZ323,Kitsap,3,156,true
+F-108,Northgate Creek Middle School,SCHOOL,47.6740,-122.5986,WAZ323,Kitsap,3,310,true
+F-109,Ravenscroft Creek Bridge,BRIDGE,47.6643,-122.7274,WAZ323,Kitsap,2,0,true
+F-110,Kelp Creek Pump Station,PUMP_STATION,47.6368,-122.8398,WAZ321,Kitsap,2,3,true
+F-111,Zephyr Creek Run Health Clinic,CLINIC,47.6080,-122.7408,WAZ323,Kitsap,1,61,true
+F-112,Cedar Creek Cove Substation,SUBSTATION,47.5697,-122.7393,WAZ323,Kitsap,2,0,true
+F-113,Hazel Creek Cove Health Clinic,CLINIC,47.5643,-122.6164,WAZ323,Kitsap,1,42,true
+F-114,Alder Creek Operations Depot,DEPOT,47.5621,-122.7531,WAZ321,Kitsap,2,33,true
+F-115,Brackish Creek Cove Clinic,CLINIC,47.5559,-122.6396,WAZ323,Kitsap,1,109,true
+F-116,Pinecone Creek Pump Station,PUMP_STATION,47.5249,-122.7449,WAZ323,Kitsap,2,1,true
+F-117,Osprey Creek Academy,SCHOOL,47.5231,-122.5361,WAZ323,Kitsap,3,325,true
+F-118,Mistral Creek Pump Station,PUMP_STATION,47.5183,-122.5244,WAZ323,Kitsap,2,0,true
+F-119,Thistle Creek Point Substation,SUBSTATION,47.5138,-122.7821,WAZ321,Kitsap,2,1,true
+F-120,Gannet Creek Pump Station,PUMP_STATION,47.5003,-122.8060,WAZ321,Kitsap,2,1,true
