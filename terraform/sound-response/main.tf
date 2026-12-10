@@ -5,8 +5,10 @@
 # file in ./sql (paste-ready; bare table names resolve against the catalog and database set in
 # each statement's `properties`). The schemas are the contract in docs/data-model.md.
 #
-# Ordering: the eight source tables are created in parallel, then each Lightning Table is enabled
-# on its topic. Derived tables, models, and agents are added by later tickets.
+# Ordering: the eight source tables are created in parallel. The hazard normalizer (30) and the
+# exposure table (31) read only source tables; facility_state (32) reads facility_exposure and
+# zone_impact (33) reads facility_state. Each Lightning Table is enabled once its topic exists.
+# Models and agents are added by later tickets.
 # ===========================================================================
 
 data "terraform_remote_state" "core" {
@@ -57,6 +59,8 @@ locals {
     crew_telemetry    = "Position, speed and heading of a crew every 5 seconds while EN_ROUTE. Key is the crew_id; order by ts DESC for the latest fix."
     shelter_inventory = "Fictional shelters with capacity and available_spaces, a new version every 15 seconds. Order by as_of DESC and take the first row per key for current availability."
     hazard_events     = "Hazard events (quakes, weather alerts, road closures) with source (USGS, NWS, WSDOT, SIMULATED) and is_drill. A row with severity EXPIRED ends the event with the same key. Rows with is_drill true are simulated."
+    facility_state    = "Current risk (OK, WATCH, HIGH) of every facility with the event driving it, source and is_drill. Each upsert is kept as a version: order by updated_at DESC and take the first row per key."
+    zone_impact       = "Per NWS zone: facilities HIGH and WATCH, people exposed, crews available, shelter spaces, and the drill/real split of HIGH facilities. Each upsert is kept as a version: order by updated_at DESC and take the first row per key."
     decisions         = "Operator ACCEPT or REJECT decisions on dispatch options, keyed by dispatch_id. Simulated when is_drill is true."
   } : {}
 }
@@ -82,11 +86,93 @@ resource "confluent_flink_statement" "source" {
   lifecycle { ignore_changes = [properties] }
 }
 
+# --- Real hazards: hazard_raw -> hazard_events (long-running INSERT) --------------------
+resource "confluent_flink_statement" "hazard_events_from_raw" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-hazard-events"
+  statement      = file("${path.module}/sql/30-hazard-events-from-raw.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.source]
+}
+
+# --- Facility exposure (MATERIALIZED TABLE) ----------------------------------------------
+# Reads hazard_events and facilities only, so it does not wait for the INSERT above: the drill
+# writes hazard_events directly. No sql.state-ttl in sql_props on purpose (see the file).
+resource "confluent_flink_statement" "facility_exposure" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-materialize-facility-exposure"
+  statement      = file("${path.module}/sql/31-facility-exposure.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.source]
+}
+
+# --- Per-facility risk (MATERIALIZED TABLE) ----------------------------------------------
+resource "confluent_flink_statement" "facility_state" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-materialize-facility-state"
+  statement      = file("${path.module}/sql/32-facility-state.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.facility_exposure]
+}
+
+# --- Per-zone rollup (MATERIALIZED TABLE) ------------------------------------------------
+resource "confluent_flink_statement" "zone_impact" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-materialize-zone-impact"
+  statement      = file("${path.module}/sql/33-zone-impact.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.facility_state]
+}
+
 # --- Lightning Tables -------------------------------------------------------
 # Each one waits for the statement that creates its topic: enabling Lightning on a topic that
 # doesn't exist yet leaves the table stuck in FAILED. Topics of tables that later tickets create
 # are added here with their own depends_on:
-#   facility_state, zone_impact, dispatches, sitreps
+#   dispatches, sitreps
 resource "confluent_rtce_topic" "served" {
   for_each = local.lightning_topics
 
@@ -98,7 +184,11 @@ resource "confluent_rtce_topic" "served" {
   environment { id = local.core.confluent_environment_id }
   kafka_cluster { id = local.core.confluent_kafka_cluster_id }
 
-  # Every served topic here is a source table; a for_each resource can't depend on one instance
-  # per key, so it waits for all of them.
-  depends_on = [confluent_flink_statement.source]
+  # Served topics are source tables or materialized tables; a for_each resource can't depend on one
+  # instance per key, so it waits for all of them.
+  depends_on = [
+    confluent_flink_statement.source,
+    confluent_flink_statement.facility_state,
+    confluent_flink_statement.zone_impact,
+  ]
 }

@@ -10,6 +10,6 @@ output "served_topics" {
 }
 
 output "newest_first_topics" {
-  value       = ["shelter_inventory", "crews", "facilities"]
-  description = "Versioned upsert topics: Lightning keeps every version, so readers order by as_of DESC and take the first row per key"
+  value       = ["shelter_inventory", "crews", "facilities", "facility_state", "zone_impact"]
+  description = "Versioned upsert topics: Lightning keeps every version, so readers order by as_of (updated_at for the derived tables) DESC and take the first row per key"
 }
