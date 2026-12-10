@@ -1,29 +1,19 @@
-# Streamhouse Quickstart
+# Sound Response
 
-*Your business, always current.*
+*A Streamhouse for regional emergency operations in the Puget Sound area.*
 
-A **Streamhouse** is a data architecture that continuously captures, processes, governs, and serves the current state of the business to applications, AI agents, and analytics, so they all work from the same fresh, trusted source of truth. It sits alongside your warehouse or lakehouse, not in place of it.
+Sound Response is a hackathon demo of a [Confluent Streamhouse](https://www.confluent.io): one place where real hazards and a simulated world are captured, processed, governed, and served as current state to people and AI agents.
 
-- **Always current:** data updates as business events happen, not on a batch schedule.
-- **Mission critical:** built to production service levels, because the business depends on it.
-- **Decentralized:** the same trusted context, in whatever shape each consumer needs, wherever it's needed.
+- **Real hazards:** USGS earthquake GeoJSON and National Weather Service alerts for Washington flow into Kafka.
+- **A simulated world:** fictional facilities, crews, shelters, and bridge sensors, plus a scripted earthquake drill.
+- **Flink SQL** computes facility exposure and risk. **Lightning Tables** serve current state.
+- **Streaming agents** (Claude via Flink Native Inference, with tools over the Real-Time Context Engine and MCP) dispatch crews, re-plan when conditions change, and write situation reports.
+- A **FastAPI + Leaflet dispatch console** shows it all.
 
-Build one on Confluent Cloud in either of these hands-on labs:
+> [!IMPORTANT]
+> **DRILL / SIMULATED.** The operator is a fictional regional emergency operations center. Every facility, crew, shelter, sensor, and the earthquake scenario are simulated and labeled DRILL or SIMULATED. No real agency, hospital, school, or company is named, and nothing here sends a real notification or dispatches a real resource. Real USGS and NWS data is shown as the hazard feed only; do not use this project for actual emergency decisions.
 
-<table>
-<tr>
-<th width="25%">Lab</th>
-<th width="75%">Description</th>
-</tr>
-<tr>
-<td><a href="./docs/flight-disruptions/workshop.md"><strong>Agentic Airline Operations</strong></a></td>
-<td>Rebook passengers in real time when a delay breaks their connections. A streaming agent recovers three delayed flights (RA417, RA183, and RA185) while hotel rooms sell out. <a href="https://www.youtube.com/watch?v=4pzIwuhAG2s">Watch the demo video</a>.<br><br><img src="./docs/images/flight-disruptions/architecture.png" alt="Agentic Airline Operations architecture diagram"></td>
-</tr>
-<tr>
-<td><a href="./docs/agentic-pit-decisions/walkthrough.md"><strong>F1 Agentic Pit Decisions</strong></a></td>
-<td>Call every F1 pit stop with anomaly detection and a streaming agent.<br><br><img src="./docs/images/agentic-pit-decisions/architecture.png" alt="Agentic Pit Decisions architecture diagram"></td>
-</tr>
-</table>
+**Status: day-1 skeleton.** Core Confluent Cloud infrastructure deploys; the Sound Response pipeline (`terraform/sound-response/`), data feeds, agents, and console are not built yet.
 
 ## Prerequisites
 
@@ -72,8 +62,8 @@ Build one on Confluent Cloud in either of these hands-on labs:
 ## Quick start
 
 ```shell
-git clone https://github.com/confluentinc/quickstart-streamhouse.git
-cd quickstart-streamhouse
+git clone https://github.com/bkeelan/sound-response.git
+cd sound-response
 ```
 
 **Only if you signed up to Confluent Cloud with SSO:** sign in to the Confluent CLI first.
@@ -82,7 +72,7 @@ cd quickstart-streamhouse
 confluent login
 ```
 
-Deploy, and pick a lab (or both) when it asks:
+Deploy:
 
 ```shell
 uv run deploy
@@ -97,16 +87,6 @@ uv run deploy --environment env-xxxxx
 
 </details>
 
-Then continue in your lab's guide after its deploy step: [Agentic Airline Operations](./docs/flight-disruptions/workshop.md#deploy-to-confluent-cloud) (step 4) or [F1 Agentic Pit Decisions](./docs/agentic-pit-decisions/walkthrough.md#1-enhance-the-data-with-built-in-ml-functions-and-start-the-race) (Section 1).
-
-> [!TIP]
->
-> **Presenting a demo?** Run `uv run deploy --with-labs` to get everything prebuilt.
-
-## Always-on demo
-
-Operators can run the full demo around the clock on AWS (Lambda and ECS) for colleagues to explore: see the [always-on guide](./docs/flight-disruptions/always-on.md).
-
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:
@@ -115,14 +95,6 @@ Tear everything down. Enter `y` to confirm:
 uv run destroy
 ```
 
-<details>
-<summary>Remove only one lab</summary>
+## Attribution
 
-These keep the environment and the other lab.
-
-| To remove | Run |
-|---|---|
-| Only Agentic Airline Operations | `uv run destroy --lab flight-disruptions` |
-| Only Agentic Pit Decisions | `uv run destroy --lab agentic-pit-decisions` |
-
-</details>
+Built on the [confluentinc/quickstart-streamhouse](https://github.com/confluentinc/quickstart-streamhouse) skeleton (deploy and destroy tooling, `terraform/core`, RTCE setup), used under the [Apache License 2.0](./LICENSE).
