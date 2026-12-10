@@ -101,7 +101,7 @@ data "confluent_schema_registry_cluster" "sr-cluster" {
   ]
 }
 
-# Standard by default. kafka_cluster_type = "dedicated" (1 CKU) adds the hotel Webhooks source
+# Basic by default (unverified for Flink/RTCE; "standard" is the fallback). kafka_cluster_type = "dedicated" (1 CKU) adds the hotel Webhooks source
 # connector, which needs a Dedicated cluster; without it the generator publishes hotel rows
 # straight to Kafka. The resource keeps its `standard` name so existing deployments don't move.
 # Changing the type of an existing cluster replaces it.
@@ -111,8 +111,12 @@ resource "confluent_kafka_cluster" "standard" {
   availability = "SINGLE_ZONE"
   cloud        = local.cloud_provider
   region       = local.region
+  dynamic "basic" {
+    for_each = var.kafka_cluster_type == "basic" ? [1] : []
+    content {}
+  }
   dynamic "standard" {
-    for_each = local.dedicated_cluster ? [] : [1]
+    for_each = var.kafka_cluster_type == "standard" ? [1] : []
     content {}
   }
   dynamic "dedicated" {
@@ -150,7 +154,7 @@ resource "confluent_flink_compute_pool" "flinkpool-main" {
   cloud        = local.cloud_provider
   region       = local.region
   # Capped at 10 CFU to bound spend on a demo-sized pool; raise it if statements stall waiting for capacity.
-  max_cfu      = 10
+  max_cfu = 10
   environment {
     id = local.env_id
   }
