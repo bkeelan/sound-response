@@ -98,6 +98,18 @@ uv run hazard-ingest --once --dry-run tmp/hazard-dry-run
 
 The second command makes one poll and writes `hazard_raw.jsonl` into that folder without producing anything. NWS requires a `User-Agent` header; the poller sends `sound-response-demo (contact: see repo)`, and you should put your own contact there (`USER_AGENT` in [`scripts/hazard_ingest.py`](./scripts/hazard_ingest.py)) if you run it for long. Please keep it to one poll per minute (the default; the poller refuses `--interval` below 30 seconds). Seen ids are remembered in `tmp/hazard_ingest.state.json`, so a restart does not re-emit them.
 
+## Run the drill
+
+The scripted earthquake drill seeds 120 fictional facilities, 20 crews and 4 shelters, then streams a 40-minute timeline (an M6.1 at T+3:00, an M5.4 at T+10:00, shelter S-02 filling by T+16:00, expiry at T+40:00). Every hazard row is `SIMULATED` with `is_drill = true`. The timeline is in [docs/data-model.md](./docs/data-model.md).
+
+```bash
+uv run drill --drill --dry-run tmp/drill-out    # no Confluent Cloud needed: one JSONL file per topic
+uv run drill --drill --speed 60 --auto-accept   # produce to your cluster, a minute per second
+uv run drill --drill --reset                    # tombstone everything the drill wrote
+```
+
+The same commands work in Windows PowerShell. Without `--drill` the command prints a banner and exits. `--seed-only` writes just the facilities, crews and shelters, `--resume` continues on the original clock, and `--with-road` adds the T+25:00 road closure.
+
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:
