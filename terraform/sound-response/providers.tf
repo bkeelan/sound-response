@@ -3,7 +3,7 @@ terraform {
   required_providers {
     confluent = {
       source  = "confluentinc/confluent"
-      version = "~> 2.73"
+      version = "= 2.96.0" # pinned exactly (HCSEC-2026-64 open); bump deliberately, with the lock file
     }
   }
 }

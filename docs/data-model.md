@@ -19,7 +19,7 @@ Every derived table (`facility_exposure`, `facility_state`, `zone_impact`, the c
 |---|---|---|---|
 | `hazard_raw` | append | `event_id` | `payload STRING` (one GeoJSON feature, verbatim), `source`, `fetched_at` |
 | `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes), `headline STRING`, `expires_at` |
-| `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (UGC, e.g. `WAZ558`), `county`, `criticality INT` (1 highest – 3), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
+| `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (NWS public-forecast-zone UGC, e.g. `WAZ315` Seattle; verified list in `data/facilities.csv`), `county`, `criticality INT` (1 highest – 3), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
 | `crews` | upsert | `crew_id` | `type` (`STRUCTURAL`, `UTILITY`, `MEDICAL`), `status` (`AVAILABLE`, `EN_ROUTE`, `ON_SITE`), `lat`, `lon`, `home_base`, `assigned_facility_id` (nullable), `as_of` |
 | `crew_telemetry` | append | `crew_id` | `ts`, `lat`, `lon`, `speed_kph`, `heading` — every 5 s while `EN_ROUTE` |
 | `shelter_inventory` | upsert (versioned) | `shelter_id` | `name`, `lat`, `lon`, `capacity INT`, `available_spaces INT`, `as_of` — a new version every 15 s; readers take the latest `as_of` per shelter |
@@ -44,7 +44,7 @@ Expiry is event-driven, not clock-driven, because Flink evaluates `CURRENT_TIMES
 | `stale_dispatches` | append | `dispatch_id` | `stale_reason STRING`, `detected_at`, `is_drill` |
 | `sitreps` | upsert | `nws_zone` | `text STRING`, `facilities_high`, `dispatches_open`, `is_drill`, `written_at` |
 
-Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.8)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.5 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1, or a bridge anomaly during any active exposure; `WATCH` for other `LOW` exposure or an aftershock-swarm zone; else `OK`.
+Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.55)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.9 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1, or a bridge anomaly during any active exposure; `WATCH` for other `LOW` exposure or an aftershock-swarm zone; else `OK`.
 
 ## Drill clock
 

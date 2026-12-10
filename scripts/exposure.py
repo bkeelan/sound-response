@@ -1,6 +1,6 @@
 """The data model's quake exposure rule, shared by the drill generator and the tests.
 
-docs/data-model.md: a quake exposes a facility when distance_km < 10 ** (0.5 * magnitude - 1.8); HIGH inside half
+docs/data-model.md: a quake exposes a facility when distance_km < 10 ** (0.5 * magnitude - 1.55); HIGH inside half
 that radius, LOW otherwise. Computed here exactly as written, because the Flink SQL implements the same formula.
 """
 
@@ -16,7 +16,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
 
 
 def exposure_radius_km(magnitude: float) -> float:
-    return 10 ** (0.5 * magnitude - 1.8)
+    return 10 ** (0.5 * magnitude - 1.55)
 
 
 def quake_exposure(distance_km: float, magnitude: float) -> str:
