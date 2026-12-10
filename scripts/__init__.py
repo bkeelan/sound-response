@@ -1,4 +1,4 @@
-"""Deploy, data-generation, serving, and app tooling for the Streamhouse flight recovery demo."""
+"""Deploy, data-generation, serving, and app tooling for the Sound Response demo."""
 
 import sys
 

@@ -49,7 +49,7 @@ def generate_confluent_api_keys(
 
     They need OrganizationAdmin, or EnvironmentAdmin in an existing environment.
 
-    Not a service account's key: Tableflow can't assume the IAM role of a provider integration that a
+    Not a service account's key: An AWS provider integration can't be assumed when a
     service account's key created ("Unable to assume the IAM role"), and Terraform creates it with this key.
     Returns (api_key, api_secret), or (None, None) if the CLI fails.
     """

@@ -1,7 +1,7 @@
-"""Fail fast when a lab server's port is taken.
+"""Fail fast when a local server's port is taken.
 
 A server left running from an earlier deployment keeps answering on the port with
-stale data, so a new `uv run airport-app` or `uv run f1-pitwall` would lose the bind
+stale data, so a new `uv run` console server would lose the bind
 while the browser still shows the old page. Checking first names the old process.
 """
 

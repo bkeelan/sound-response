@@ -16,10 +16,10 @@ Usage:
     uv run setup-rtce               # interactive: prompts for client(s), topics, etc.
     uv run setup-rtce --client codex
     uv run setup-rtce --dry-run     # print what would be registered, touch no agent config
-    uv run setup-rtce --lightning flight_impact                        # curl: scan a served table
-    uv run setup-rtce --lightning passenger_state --key P-0928-417-001  # curl: one passenger
-    uv run setup-rtce --lightning hotel_inventory --run                # run it and print the rows
-    uv run setup-rtce --agent-connection   # the Flink connection the recovery agent's tool uses
+    uv run setup-rtce --lightning <topic>                # curl: scan a served table
+    uv run setup-rtce --lightning <topic> --key <key>    # curl: one row by key
+    uv run setup-rtce --lightning <topic> --run          # run it and print the rows
+    uv run setup-rtce --agent-connection   # the Flink connection the streaming agents' tools use
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ _DEFAULT_SERVER_NAME = "confluent-streamhouse-rtce"
 _CRED_KEY = "CONFLUENT_RTCE_API_KEY"
 _CRED_SECRET = "CONFLUENT_RTCE_API_SECRET"
 _CRED_TOPICS = "CONFLUENT_RTCE_TOPICS"
-# The recovery agent's MCP connection; sql/29-tool-hotel-inventory-live-context.sql uses this name.
+# The streaming agents' MCP connection; the Flink SQL that creates their tools refers to it by this name.
 AGENT_CONNECTION = "rtce-connection"
 
 # Terraform output key names from terraform/core state.
@@ -144,11 +144,11 @@ def _read_core_tf_outputs(creds_file: Path) -> dict:
 
 
 def _discover_demo_topics(creds_file: Path) -> list[str]:
-    """The demo's topics from terraform/airline-demo state (source + served), in a
+    """The demo's topics from terraform/sound-response state (source + served), in a
     stable order. Empty list if the state isn't found. This is the SSOT that lets
     setup-rtce pick the topic set itself instead of asking the user."""
     for root in [creds_file.parent, Path.cwd()]:
-        state_path = root / "terraform" / "airline-demo" / "terraform.tfstate"
+        state_path = root / "terraform" / "sound-response" / "terraform.tfstate"
         if state_path.exists():
             outputs = _read_terraform_outputs(state_path)
             source = outputs.get("source_topics") or []
@@ -238,7 +238,7 @@ def agent_connection_exists(infra: dict[str, str]) -> bool:
 
 
 def create_agent_connection(infra: dict[str, str], api_key: str, api_secret: str) -> bool:
-    """Create the recovery agent's MCP connection to RTCE, or refresh its key if it exists.
+    """Create the streaming agents' MCP connection to RTCE, or refresh its key if it exists.
 
     The CLI, not Terraform, because the provider can't set the streamable HTTP transport
     RTCE needs. The Global key is Basic auth (username = key, password = secret).
@@ -868,9 +868,9 @@ def _lightning_literal(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-# Lightning keeps every version of an upsert row, so these tables are read newest first: the
-# first rows are each key's current one.
-NEWEST_FIRST = {"hotel_inventory": "as_of", "flight_telemetry": "as_of"}
+# Lightning keeps every version of an upsert row, so tables listed here are read newest first (topic -> ordering
+# column): the first rows are each key's current one. Empty until the Sound Response topics define an `as_of`.
+NEWEST_FIRST: dict[str, str] = {}
 
 
 def _build_lightning_query(
@@ -1085,7 +1085,7 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--agent-connection",
         action="store_true",
-        help=f"create or refresh the Flink connection '{AGENT_CONNECTION}' that the recovery agent's "
+        help=f"create or refresh the Flink connection '{AGENT_CONNECTION}' that the streaming agents' "
         "tool uses; do not configure an MCP client",
     )
     args = parser.parse_args(argv)
@@ -1106,10 +1106,6 @@ def main(argv: list[str] | None = None):
     creds_file = _find_credentials_file()
     creds = _load_env_file(creds_file)
 
-    from scripts import workshop_checks  # imports this module, so it can't be imported at the top
-
-    workshop_checks.require_cluster_or_own("uv run setup-rtce", creds_file)  # before it asks for cluster IDs
-
     if args.agent_connection:
         from scripts.login_checks import ensure_confluent_login
 
@@ -1121,14 +1117,9 @@ def main(argv: list[str] | None = None):
     infra = _get_infra(creds_file)
     _validate_rtce_support(infra)
 
-    ws = workshop_checks.find_deployment()  # None for a cluster that isn't this repo's workshop
-
     if args.lightning:
         try:
             if args.run:
-                if ws and args.lightning in workshop_checks.LIGHTNING_TOPICS:
-                    if not workshop_checks.ensure_lightning(ws, [args.lightning], "The query reads it."):
-                        sys.exit(1)
                 started = time.monotonic()
                 rows = run_lightning_query(infra, api_key, api_secret, args.lightning, args.key, args.limit)
                 for row in rows:
@@ -1142,8 +1133,7 @@ def main(argv: list[str] | None = None):
             body = exc.read().decode(errors="replace")
             if "DP_TABLE_NOT_AVAILABLE" in body:
                 sys.exit(
-                    f"✗ {args.lightning} has no data yet. If the datagen isn't running, start it in a second terminal "
-                    "(uv run airport-datagen --skip-history), then run this again."
+                    f"✗ {args.lightning} has no data yet. Wait for the producers to publish to it, then run this again."
                 )
             sys.exit(f"Lightning query returned HTTP {exc.code}: {body[:300]}")
         except urllib.error.URLError as exc:
@@ -1151,10 +1141,6 @@ def main(argv: list[str] | None = None):
         return
 
     if args.agent_connection:
-        if ws and not workshop_checks.ensure_agent_context(ws):
-            print(
-                "  Continuing: the connection works, but the agent can't read flights or hotels until they're Active."
-            )
         if not create_agent_connection(infra, api_key, api_secret):
             sys.exit(f"✗ Could not create the Flink connection '{AGENT_CONNECTION}' (see the error above).")
         print(f"✓ Flink connection '{AGENT_CONNECTION}' points at {_mcp_url(infra)}")
@@ -1164,18 +1150,6 @@ def main(argv: list[str] | None = None):
     server_name = _DEFAULT_SERVER_NAME
 
     client = args.client if args.client else _pick_client()
-
-    # This command turns the Lightning Tables on itself, as it always has (and `deploy --with-labs` relies on
-    # that). But a table turned on before Flink builds its topic ends up FAILED, so skip the airline workshop's
-    # Lab 2 tables until they exist: an F1 attendee with both labs deployed may never build them. Bots build them.
-    not_built: list[str] = []
-    if ws and ws.is_workshop and not args.dry_run:
-        if workshop_checks.runs_missing_steps():
-            if not workshop_checks.require_lab_2(ws):
-                sys.exit(1)
-        else:
-            have = ws.kafka_topics()
-            not_built = [table for table, _, _ in workshop_checks.LAB2 if table not in have]
 
     print("\nFetching currently RTCE-enabled topics...")
     already_enabled = _list_rtce_topics(api_key, api_secret, infra)
@@ -1200,10 +1174,6 @@ def main(argv: list[str] | None = None):
         print()
         topics = _parse_topics(_ask("Topics to connect to this MCP server (comma-separated): "))
 
-    if not_built:
-        print(f"  Skipping {', '.join(f'`{t}`' for t in not_built)}: Agentic Airline Operations Lab 2 creates them.")
-        topics = [t for t in topics if t not in not_built]
-
     # Enable RTCE on any topic not yet enabled — automatically, no prompt. RTCE needs
     # a registered SR schema; every demo topic has one (created at deploy time).
     not_yet_enabled = [t for t in topics if t not in already_enabled]
@@ -1216,9 +1186,6 @@ def main(argv: list[str] | None = None):
             print(f"  • {topic}...", end=" ", flush=True)
             ok = _enable_rtce_topic(api_key, api_secret, infra, topic, desc)
             print("✓" if ok else "✗  (see error above)")
-        if ws:  # RTCE doesn't know a new cluster until its first table is up, so check after they load
-            workshop_checks._wait_active(ws, not_yet_enabled)
-
     if not args.dry_run:
         _save_to_env_file(creds_file, _CRED_TOPICS, ",".join(topics))
 

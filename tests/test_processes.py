@@ -9,10 +9,9 @@ from pathlib import Path
 import pytest
 
 from scripts import local_port, mcp_setup, processes, setup_rtce
-from scripts.pit_decisions import reset
 
 ROOT = Path(__file__).parent.parent
-SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)", "airport-datagen-test-marker"]
+SLEEPER = [sys.executable, "-c", "import time; time.sleep(60)", "sound-datagen-test-marker"]
 
 
 @pytest.fixture
@@ -53,29 +52,18 @@ def test_command_line_names_the_program(sleeper):
     while not command and time.monotonic() < deadline:  # ps may not see a process that just started
         time.sleep(0.2)
         command = processes.command_line(sleeper.pid)
-    assert command is not None and "airport-datagen-test-marker" in command
+    assert command is not None and "sound-datagen-test-marker" in command
 
 
 def test_stop_ends_only_a_process_whose_command_matches(sleeper):
-    assert not processes.stop(sleeper.pid, "f1-race")  # a PID reused by some other program is left alone
+    assert not processes.stop(sleeper.pid, "race-sim")  # a PID reused by some other program is left alone
     assert sleeper.poll() is None
-    assert processes.stop(sleeper.pid, "airport-datagen")
+    assert processes.stop(sleeper.pid, "sound-datagen")
     assert _wait_for_exit(sleeper)
 
 
 def test_stop_never_ends_this_process():
     assert not processes.stop(os.getpid(), "python", "pytest")
-
-
-def test_stop_previous_stream_stops_the_stream_in_the_pid_file(tmp_path, sleeper):
-    from scripts import airport_datagen
-
-    pid_file = tmp_path / "tmp" / "datagen.pid"
-    pid_file.parent.mkdir()
-    pid_file.write_text(str(sleeper.pid), encoding="utf-8")
-    airport_datagen.stop_previous_stream(tmp_path)
-    assert _wait_for_exit(sleeper)
-    assert not pid_file.exists()
 
 
 def test_detached_start_has_its_own_session_or_console():
@@ -149,24 +137,6 @@ def test_a_cmd_shim_starts_through_exe(tmp_path, monkeypatch):
     assert result.stdout.strip() == "shim ran ok"
 
 
-@pytest.mark.parametrize(
-    "command",
-    [
-        "/repo/.venv/bin/python /repo/.venv/bin/f1-race --laps 5",
-        r'"C:\Users\me\repo\.venv\Scripts\python.exe" "C:\Users\me\repo\.venv\Scripts\f1-race.exe" --laps 5',
-        r'"C:\Users\me\AppData\Local\Microsoft\WinGet\Packages\uv\uv.exe" run f1-race',
-        "python -m scripts.pit_decisions.race",
-    ],
-)
-def test_a_local_race_is_found_whatever_the_path_style(command):
-    assert reset.is_local_race(command)
-
-
-@pytest.mark.parametrize("command", [r"C:\repo\.venv\Scripts\f1-pitwall.exe", "/usr/bin/vim f1-race-notes.txt"])
-def test_other_programs_are_not_a_local_race(command):
-    assert not reset.is_local_race(command)
-
-
 def test_stop_command_suits_the_shell(monkeypatch):
     monkeypatch.setattr(processes, "WINDOWS", True)
     assert processes.stop_command([4242]) == "taskkill /F /PID 4242"
@@ -200,7 +170,7 @@ def test_a_taken_port_is_detected_on_this_computer():
         server.listen()
         port = server.getsockname()[1]
         with pytest.raises(SystemExit, match=f"Port {port} is already in use"):
-            local_port.ensure_port_free("127.0.0.1", port, "airport-app")
+            local_port.ensure_port_free("127.0.0.1", port, "sound-console")
 
 
 def test_claude_project_key_uses_forward_slashes():
@@ -243,7 +213,7 @@ def test_lightning_command_for_curl_prints_a_table(monkeypatch):
 
 def test_text_files_are_checked_out_with_lf():
     """.gitattributes pins LF, which Terraform's file() sends to Flink byte for byte."""
-    for path in [*(ROOT / "terraform" / "airline-demo" / "sql").glob("*.sql"), ROOT / "terraform/airline-demo/main.tf"]:
+    for path in [*(ROOT / "terraform" / "sound-response").glob("*.tf"), ROOT / "terraform/core/main.tf"]:
         assert b"\r\n" not in path.read_bytes(), path
 
 

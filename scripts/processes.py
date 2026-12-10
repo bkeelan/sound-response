@@ -115,8 +115,8 @@ def all_command_lines() -> dict[int, str] | None:
 def program_names(command: str) -> set[str]:
     """The program-like words of a command line, without folders or .exe, lower-cased.
 
-    `"C:\\repo\\.venv\\Scripts\\python.exe" "C:\\repo\\.venv\\Scripts\\f1-race.exe" --laps 5` gives
-    {"python", "f1-race", "--laps", "5"}, the same set as `/repo/.venv/bin/python /repo/.venv/bin/f1-race --laps 5`.
+    `"C:\\repo\\.venv\\Scripts\\python.exe" "C:\\repo\\.venv\\Scripts\\race-sim.exe" --laps 5` gives
+    {"python", "race-sim", "--laps", "5"}, the same set as `/repo/.venv/bin/python /repo/.venv/bin/race-sim --laps 5`.
     """
     names = set()
     for word in command.replace('"', " ").split():

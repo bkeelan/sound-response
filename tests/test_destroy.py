@@ -1,4 +1,4 @@
-"""A failed airline-demo destroy must not go on to destroy core underneath it,
+"""A failed sound-response destroy must not go on to destroy core underneath it,
 unless all that's left is the provider integration core's destroy removes."""
 
 import subprocess
@@ -16,7 +16,7 @@ def _no_real_mcp_cleanup(monkeypatch):
     monkeypatch.setattr(destroy, "_cleanup_mcp", lambda root: None)
 
 
-def _deployment(tmp_path, monkeypatch, roots=("airline-demo", "core")):
+def _deployment(tmp_path, monkeypatch, roots=("sound-response", "core")):
     (tmp_path / "credentials.env").write_text("TF_VAR_resource_prefix=test\n", encoding="utf-8")
     for env in roots:
         (tmp_path / "terraform" / env).mkdir(parents=True)
@@ -32,75 +32,16 @@ def test_failed_demo_destroy_keeps_core(tmp_path, monkeypatch):
 
     def fake_destroy(env_path):
         attempted.append(env_path.name)
-        return env_path.name != "airline-demo"
+        return env_path.name != "sound-response"
 
     monkeypatch.setattr(destroy, "run_terraform_destroy", fake_destroy)
-    monkeypatch.setattr(destroy, "release_provider_integration", lambda env_path: False)
 
     with pytest.raises(SystemExit) as exit_info:
         destroy.main()
 
     assert exit_info.value.code == 1
-    assert attempted == ["airline-demo"]
+    assert attempted == ["sound-response"]
     assert (tmp_path / "terraform" / "core" / "terraform.tfstate").exists()
-
-
-def test_stuck_provider_integration_is_left_to_core(tmp_path, monkeypatch):
-    _deployment(tmp_path, monkeypatch, roots=("tableflow", "airline-demo", "core"))
-    attempted = []
-    released = []
-
-    def fake_destroy(env_path):
-        attempted.append(env_path.name)
-        return env_path.name != "tableflow" or bool(released)
-
-    monkeypatch.setattr(destroy, "run_terraform_destroy", fake_destroy)
-    monkeypatch.setattr(
-        destroy, "release_provider_integration", lambda env_path: released.append(env_path.name) or True
-    )
-
-    destroy.main()
-
-    assert released == ["tableflow"]
-    assert attempted == ["tableflow", "tableflow", "airline-demo", "core"]
-
-
-@pytest.mark.parametrize(
-    ("state", "expected"),
-    [
-        ("data.aws_caller_identity.current[0]\n" + destroy.TABLEFLOW_PROVIDER_INTEGRATION + "\n", True),
-        (
-            destroy.TABLEFLOW_PROVIDER_INTEGRATION + '\nconfluent_tag.demo["PII"]\nconfluent_tag.demo["RAW_DATA"]\n',
-            True,
-        ),
-        ('confluent_tag.demo["PII"]\n', True),
-        (destroy.TABLEFLOW_PROVIDER_INTEGRATION + "\naws_s3_bucket.analytics[0]\n", False),
-        ("aws_s3_bucket.analytics[0]\n", False),
-    ],
-)
-def test_release_only_when_integration_and_tags_are_all_that_is_left(tmp_path, monkeypatch, state, expected):
-    calls = []
-
-    def fake_run(cmd, **kwargs):
-        calls.append(cmd)
-        return subprocess.CompletedProcess(cmd, 0, stdout=state if cmd[2] == "list" else "")
-
-    monkeypatch.setattr(destroy.subprocess, "run", fake_run)
-
-    assert destroy.release_provider_integration(tmp_path) is expected
-    assert (any(cmd[:3] == ["terraform", "state", "rm"] for cmd in calls)) is expected
-
-
-def test_destroy_stops_the_local_datagen_stream(tmp_path, monkeypatch):
-    _deployment(tmp_path, monkeypatch)
-    monkeypatch.setattr(destroy, "run_terraform_destroy", lambda env_path: True)
-    pid_file = tmp_path / "tmp" / "datagen.pid"
-    pid_file.parent.mkdir()
-    pid_file.write_text("999999", encoding="utf-8")  # not a process that exists, so nothing is killed
-
-    destroy.main()
-
-    assert not pid_file.exists()
 
 
 def test_destroy_unregisters_the_rtce_mcp_server(tmp_path, monkeypatch):
@@ -236,4 +177,4 @@ def test_core_checks_for_a_deleted_environment_before_destroying(tmp_path, monke
 
     destroy.main()
 
-    assert order == ["airline-demo", "release", "core"]
+    assert order == ["sound-response", "release", "core"]

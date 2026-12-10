@@ -18,15 +18,15 @@ def test_free_port_passes():
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    local_port.ensure_port_free("127.0.0.1", port, "airport-app")
+    local_port.ensure_port_free("127.0.0.1", port, "sound-console")
 
 
 def test_taken_port_names_the_old_server_and_how_to_stop_it(monkeypatch):
-    command = "/repo/.venv/bin/python /repo/.venv/bin/f1-pitwall"
+    command = "/repo/.venv/bin/python /repo/.venv/bin/sound-console"
     monkeypatch.setattr(local_port, "_listeners", lambda port: [("4242", command)])
     with _listening_socket() as old:
         with pytest.raises(SystemExit) as error:
-            local_port.ensure_port_free("127.0.0.1", old.getsockname()[1], "f1-pitwall")
+            local_port.ensure_port_free("127.0.0.1", old.getsockname()[1], "sound-console")
     message = str(error.value)
     assert f"PID 4242: {command}" in message
     assert "left running from an earlier run" in message

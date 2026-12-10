@@ -69,7 +69,7 @@ def find_state_files(cloud_provider: str, base_dir: Path) -> tuple[Path, Path]:
     provider_dir = base_dir / "terraform"
     core_state = provider_dir / "core" / "terraform.tfstate"
 
-    local_state = provider_dir / "airline-demo" / "terraform.tfstate"
+    local_state = provider_dir / "sound-response" / "terraform.tfstate"
 
     if not core_state.exists():
         logger.error(f"Core terraform state not found: {core_state}")

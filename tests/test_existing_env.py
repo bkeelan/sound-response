@@ -57,13 +57,6 @@ def test_no_resource_reads_the_created_environment_directly():
     assert "confluent_environment.staging.display_name" not in main + _tf("outputs.tf")
 
 
-def test_every_root_needs_the_provider_that_makes_global_keys():
-    root = CORE.parent
-    roots = ("core/versions.tf", "airline-demo/providers.tf", "agentic-pit-decisions/providers.tf")
-    for f in (root / name for name in roots):
-        assert 'version = "~> 2.73"' in f.read_text(encoding="utf-8"), f
-
-
 def test_global_key_comes_from_core_and_replaces_a_stale_one(monkeypatch, tmp_path):
     creds_file = tmp_path / "credentials.env"
     creds_file.write_text("CONFLUENT_RTCE_API_KEY=OLD\nCONFLUENT_RTCE_API_SECRET=OLDS\n", encoding="utf-8")
@@ -128,12 +121,6 @@ def test_a_flag_that_differs_replaces_the_saved_id(tmp_path):
     assert existing_env.choose("env-zzz9", creds_file, creds, interactive=False, full=False) == "env-zzz9"
     assert creds[existing_env.ENV_KEY] == "env-zzz9"
     assert dotenv_values(creds_file)[existing_env.ENV_KEY] == "env-zzz9"
-
-
-@pytest.mark.parametrize("flights,workshop,expected", [(True, True, False), (True, False, True), (False, False, False)])
-def test_only_workshop_deploys_count_as_not_full(flights, workshop, expected):
-    result = existing_env.full_demo(with_labs=False, video_2=False, always_on=False, flights=flights, workshop=workshop)
-    assert result is expected
 
 
 @pytest.mark.parametrize(
@@ -244,27 +231,15 @@ def _clear_env(monkeypatch, *names):
         monkeypatch.delenv(name)
 
 
-def test_deploy_passes_the_user_to_terraform_and_refuses_bots_running_the_full_demo(monkeypatch, tmp_path):
+def test_deploy_passes_the_user_to_terraform(monkeypatch, tmp_path):
     monkeypatch.setattr(deploy.setup_rtce, "_read_core_tf_outputs", lambda _: {})
     monkeypatch.setattr(deploy.existing_env, "preflight", lambda env_id: "u-abc123")
     _clear_env(monkeypatch, "TF_VAR_user_id", existing_env.ENV_KEY)
-    args = deploy._parse_args(["--environment", "env-abc12", "--workshop"])
+    args = deploy._parse_args(["--environment", "env-abc12"])
     creds = {}
-    assert (
-        deploy._existing_environment(args, tmp_path / "c.env", creds, ["flight-disruptions"], True, interactive=False)
-        == "env-abc12"
-    )
+    assert deploy._existing_environment(args, tmp_path / "c.env", creds, interactive=False) == "env-abc12"
     assert os.environ["TF_VAR_user_id"] == "u-abc123"
     assert os.environ[existing_env.ENV_KEY] == "env-abc12"
-    with pytest.raises(SystemExit, match="4 hours"):
-        deploy._existing_environment(
-            deploy._parse_args(["--testing"]),
-            tmp_path / "c.env",
-            creds,
-            ["flight-disruptions"],
-            False,
-            interactive=False,
-        )
 
 
 def test_deploy_without_an_environment_still_checks_for_a_flow_switch(monkeypatch, tmp_path):
@@ -272,17 +247,13 @@ def test_deploy_without_an_environment_still_checks_for_a_flow_switch(monkeypatc
     monkeypatch.setattr(deploy.setup_rtce, "_read_core_tf_outputs", lambda _: outputs)
     monkeypatch.setattr(deploy.existing_env, "preflight", lambda *a: pytest.fail("preflight ran"))
     with pytest.raises(SystemExit, match="uv run destroy"):
-        deploy._existing_environment(
-            deploy._parse_args(["--testing"]), tmp_path / "c.env", {}, ["flight-disruptions"], False, interactive=False
-        )
+        deploy._existing_environment(deploy._parse_args(["--testing"]), tmp_path / "c.env", {}, interactive=False)
 
 
 def test_parse_args_keeps_the_existing_checks():
     assert deploy._parse_args([]).environment is None
     with pytest.raises(SystemExit):
         deploy._parse_args(["--automated", "--testing"])
-    with pytest.raises(SystemExit):
-        deploy._parse_args(["--workshop", "--with-labs"])
 
 
 def test_destroy_says_the_environment_is_kept(monkeypatch, tmp_path):
@@ -322,10 +293,10 @@ def test_destroy_stops_before_terraform_when_core_needs_a_user_it_cannot_find(mo
     destroy._ensure_user_for_core(creds, tmp_path, ["core"])  # core never deployed: nothing to stop
     (tmp_path / "terraform" / "core").mkdir(parents=True)
     (tmp_path / "terraform" / "core" / "terraform.tfstate").write_text("{}", encoding="utf-8")
-    destroy._ensure_user_for_core(creds, tmp_path, ["airline-demo"])  # a --lab destroy warns and goes on
+    destroy._ensure_user_for_core(creds, tmp_path, ["sound-response"])  # a --lab destroy warns and goes on
     assert "Couldn't find your Confluent user ID" in capsys.readouterr().out
     with pytest.raises(SystemExit, match=r"env-abc12.*confluent login.*EnvironmentAdmin"):
-        destroy._ensure_user_for_core(creds, tmp_path, ["airline-demo", "core"])
+        destroy._ensure_user_for_core(creds, tmp_path, ["sound-response", "core"])
 
 
 def test_destroy_names_the_account_that_deployed_when_the_login_cant_see_it(monkeypatch, tmp_path):
@@ -366,13 +337,13 @@ def test_deploy_saves_an_environment_only_after_its_checks_pass(monkeypatch, tmp
     monkeypatch.setattr(deploy.existing_env, "preflight", lambda env_id: sys.exit("Can't find env-typo1"))
     _clear_env(monkeypatch, "TF_VAR_user_id", existing_env.ENV_KEY)
     creds = {}
-    args = deploy._parse_args(["--environment", "env-typo1", "--workshop"])
+    args = deploy._parse_args(["--environment", "env-typo1"])
     with pytest.raises(SystemExit, match="Can't find"):
-        deploy._existing_environment(args, creds_file, creds, ["flight-disruptions"], True, interactive=True)
+        deploy._existing_environment(args, creds_file, creds, interactive=True)
     assert existing_env.ENV_KEY not in dotenv_values(creds_file)
     assert existing_env.ENV_KEY not in creds
     monkeypatch.setattr(deploy.existing_env, "preflight", lambda env_id: "u-abc123")
-    deploy._existing_environment(args, creds_file, creds, ["flight-disruptions"], True, interactive=True)
+    deploy._existing_environment(args, creds_file, creds, interactive=True)
     assert dotenv_values(creds_file)[existing_env.ENV_KEY] == creds[existing_env.ENV_KEY] == "env-typo1"
 
 
@@ -380,18 +351,14 @@ def test_redeploying_a_new_environment_checkout_asks_nothing(monkeypatch, tmp_pa
     outputs = {"existing_environment": False, "confluent_environment_id": "env-new01"}
     monkeypatch.setattr(deploy.setup_rtce, "_read_core_tf_outputs", lambda _: outputs)
     monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("asked"))
-    args = deploy._parse_args(["--workshop"])
-    assert (
-        deploy._existing_environment(args, tmp_path / "c.env", {}, ["flight-disruptions"], True, interactive=True) == ""
-    )
+    args = deploy._parse_args([])
+    assert deploy._existing_environment(args, tmp_path / "c.env", {}, interactive=True) == ""
     # A saved ID is still checked against the deployed flow.
     with pytest.raises(SystemExit, match="uv run destroy"):
         deploy._existing_environment(
             args,
             tmp_path / "c.env",
             {existing_env.ENV_KEY: "env-abc12"},
-            ["flight-disruptions"],
-            True,
             interactive=True,
         )
 

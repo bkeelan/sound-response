@@ -153,24 +153,3 @@ def test_an_unknown_account_gets_an_honest_message_with_the_manual_fix(monkeypat
     message = str(stop.value)
     assert "no longer works" in message and "TF_VAR_confluent_cloud_api_key" in message
     assert "another Confluent account (" not in message
-
-
-def test_the_ready_question_says_workshop_or_full_demo_and_a_fixed_name():
-    assert deploy._ready_question(["flight-disruptions"], True, False, "", "us-east-1", {}) == (
-        "Ready to deploy Agentic Airline Operations (workshop) into a new environment in us-east-1?"
-    )
-    assert deploy._ready_question(
-        ["flight-disruptions"], False, False, "", "us-east-1", {"TF_VAR_deployment_name": "river-air-prod"}
-    ) == (
-        "Ready to deploy Agentic Airline Operations (full demo) as RIVER-AIR-PROD into a new environment in us-east-1?"
-    )
-    assert deploy._ready_question(["agentic-pit-decisions"], False, False, "env-abc12", "us-east-1", {}) == (
-        "Ready to deploy Agentic Pit Decisions into environment env-abc12 in us-east-1?"
-    )
-
-
-def test_people_choose_workshop_without_saving_it_until_ready(tmp_path):
-    creds_file = tmp_path / "credentials.env"
-    creds = {}
-    assert deploy._workshop_mode(False, False, creds_file, creds, save=False)
-    assert not creds_file.exists() and deploy.WORKSHOP not in creds

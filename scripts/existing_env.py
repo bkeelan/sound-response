@@ -14,14 +14,9 @@ ENV_ID = re.compile(r"^env-[a-z0-9]+$")
 _PROMPT = "Deploy into an existing environment? Paste its ID (env-xxxxx), or press Enter to create a new one: "
 _HINT = "That doesn't look like an environment ID. It is `env-` followed by letters and digits."
 _REFUSAL = (
-    "Full demos can't deploy into an existing environment: Flink statements that run as a user "
-    "stop after 4 hours, and the full demo needs them running around the clock. "
-    "Deploy the workshop there, or deploy the full demo into a new environment."
+    "Always-running deployments can't use an existing environment: Flink statements that run as a user "
+    "stop after 4 hours. Deploy into a new environment instead."
 )
-
-
-def full_demo(*, with_labs: bool, video_2: bool, always_on: bool, flights: bool, workshop: bool) -> bool:
-    return with_labs or video_2 or always_on or (flights and not workshop)
 
 
 def _clean(value: str | None) -> str:

@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
 """
-Destroy the Streamhouse labs from Confluent Cloud.
+Destroy Sound Response from Confluent Cloud.
 Uses credentials from credentials.env for destruction via Terraform.
 
-    uv run destroy                             # both labs and the shared core environment
-    uv run destroy --lab agentic-pit-decisions # one lab's objects; core and the other lab stay
-
-An always-on deployment (terraform/always-on) goes first, since its services read core's cluster.
+    uv run destroy    # terraform/sound-response, then the shared core environment
 """
 
 import argparse
@@ -28,16 +25,7 @@ from dotenv import dotenv_values, set_key, unset_key
 from scripts import existing_env, processes
 
 from .credentials import load_or_create_credentials_file
-from .deploy import (
-    ALWAYS_ON,
-    ALWAYS_ON_CARD,
-    CONTINUOUS,
-    DEPLOY_LABS,
-    FLIGHT_DISRUPTIONS,
-    LABS,
-    WORKSHOP,
-    _export_aws_credentials,
-)
+from .deploy import LAB_ROOT
 from .login_checks import ensure_confluent_login
 from .setup_rtce import unregister_rtce_server
 from .terraform import get_project_root, run_terraform_output
@@ -94,42 +82,6 @@ def cleanup_terraform_artifacts(env_path: Path) -> None:
     except Exception:
         # Silently continue if cleanup fails - destroy was successful
         pass
-
-
-# Confluent can keep listing a Tableflow topic as a user of the provider
-# integration after Tableflow is gone, sometimes for good, so deleting it returns
-# 409 "integration is being used in some confluent resource". The catalog tags
-# 409 the same way while a topic still carries them. Deleting the environment
-# removes both regardless, so when only these are left in tableflow's state,
-# drop them from state and let core's destroy take them.
-TABLEFLOW_PROVIDER_INTEGRATION = "confluent_provider_integration.tableflow[0]"
-CATALOG_TAG_PREFIX = "confluent_tag.demo["
-
-
-def release_provider_integration(env_path: Path) -> bool:
-    """Drop the provider integration and catalog tags from state if nothing else is left."""
-    listed = subprocess.run(
-        [processes.exe("terraform"), "state", "list"],
-        cwd=env_path,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    if listed.returncode != 0:
-        return False
-    managed = [r for r in listed.stdout.split() if not r.startswith("data.")]
-    if not managed or not all(r == TABLEFLOW_PROVIDER_INTEGRATION or r.startswith(CATALOG_TAG_PREFIX) for r in managed):
-        return False
-
-    removed = subprocess.run([processes.exe("terraform"), "state", "rm", *managed], cwd=env_path)
-    if removed.returncode != 0:
-        return False
-    print(
-        "  ⚠ Confluent still lists the Tableflow provider integration or catalog tags as in use; "
-        "core's destroy deletes them with the environment"
-    )
-    return True
 
 
 # When core's environment was deleted outside Terraform (in the Console, or by an org
@@ -224,31 +176,11 @@ def _cleanup_mcp(root: Path) -> None:
         print(f"⚠ MCP cleanup failed: {e}")
 
 
-def _envs_to_destroy(lab: str | None, root: Path | None = None) -> list[str]:
-    """Terraform roots in reverse dependency order: always-on (when deployed), tableflow, every lab, then core.
+def _envs_to_destroy() -> list[str]:
+    """Terraform roots in reverse dependency order: the lab, then core.
 
     A root with no state (never deployed) is skipped by the destroy loop."""
-    always_on = ["always-on"] if root and (root / "terraform" / "always-on" / "terraform.tfstate").exists() else []
-    if lab:
-        return [*always_on, "tableflow", LABS[lab][1]] if lab == FLIGHT_DISRUPTIONS else [LABS[lab][1]]
-    return [*always_on, "tableflow", "agentic-pit-decisions", "airline-demo", "core"]
-
-
-def _prepare_always_on_destroy(creds: dict) -> None:
-    """terraform/always-on's variables need values even to destroy, and its AWS provider needs credentials."""
-    _export_aws_credentials(creds)
-    os.environ.setdefault("TF_VAR_image_uri", "destroy")
-    os.environ.setdefault("TF_VAR_rtce_api_key", creds.get("CONFLUENT_RTCE_API_KEY") or "destroy")
-    os.environ.setdefault("TF_VAR_rtce_api_secret", creds.get("CONFLUENT_RTCE_API_SECRET") or "destroy")
-
-
-def _cleanup_pit_decisions(root: Path) -> None:
-    """Delete the Agentic Pit Decisions credential card and seed marker, which point at a gone environment."""
-    from .pit_decisions.card import delete_card
-    from .pit_decisions.seed import SEED_MARKER
-
-    delete_card(root)
-    (root / SEED_MARKER).unlink(missing_ok=True)
+    return [LAB_ROOT, "core"]
 
 
 def _kept_environment(root: Path) -> str:
@@ -302,10 +234,6 @@ def _settings_to_forget(testing: bool) -> tuple[str, ...]:
     """
     keep_environment = (existing_env.ENV_KEY,) if not testing else ()
     return (
-        WORKSHOP,
-        DEPLOY_LABS,
-        ALWAYS_ON,
-        CONTINUOUS,
         "CONFLUENT_RTCE_API_KEY",
         "CONFLUENT_RTCE_API_SECRET",
         "CONFLUENT_DEPLOYED_AS",
@@ -431,31 +359,10 @@ def _delete_deploy_key_with_cli(creds_file: Path, saved: dict, key: str, rejecte
     _forget_deploy_key(creds_file)
 
 
-def _forget_lab(creds_file: Path, lab: str, testing: bool = False) -> None:
-    """After a lab-only destroy, drop it from DEPLOY_LABS, and the airline lab's workshop setting with it.
-
-    Bots (--testing) keep both, so their next `deploy --testing` rebuilds what it did before.
-    """
-    if testing or not creds_file.exists():
-        return
-    saved = dotenv_values(str(creds_file))
-    labs = [name for name in (saved.get(DEPLOY_LABS) or "").split(",") if name and name != lab]
-    changes = {DEPLOY_LABS: ",".join(labs)} if labs else {DEPLOY_LABS: None} if saved.get(DEPLOY_LABS) else {}
-    if lab == "flight-disruptions" and saved.get(WORKSHOP):
-        changes[WORKSHOP] = None
-    if changes:
-        _edit_env(creds_file, changes)
-
-
 def main():
     """Main entry point for destroy."""
     # Parse command-line arguments
-    parser = argparse.ArgumentParser(description="Destroy the Streamhouse lab resources")
-    parser.add_argument(
-        "--lab",
-        choices=tuple(LABS),
-        help="Destroy only this lab's Terraform root, keeping core and the other lab",
-    )
+    parser = argparse.ArgumentParser(description="Destroy the Sound Response resources")
     parser.add_argument(
         "--testing",
         action="store_true",
@@ -468,7 +375,7 @@ def main():
     )
     args = parser.parse_args()
 
-    print("=== Streamhouse Labs — Destroy ===\n")
+    print("=== Sound Response - Destroy ===\n")
     if args.testing:
         print("Running in TESTING mode (non-interactive)\n")
 
@@ -483,7 +390,7 @@ def main():
             sys.exit(1)
 
         creds = dotenv_values(str(creds_file))
-        envs_to_destroy = _envs_to_destroy(args.lab, root)
+        envs_to_destroy = _envs_to_destroy()
 
         for key, value in creds.items():
             if value:
@@ -503,7 +410,7 @@ def main():
         ensure_confluent_login(env_creds, root / "credentials.env", interactive=True)
         print("✓ Confluent CLI logged in")
 
-        envs_to_destroy = _envs_to_destroy(args.lab, root)
+        envs_to_destroy = _envs_to_destroy()
         print(f"✓ Will destroy: {', '.join(envs_to_destroy)}")
 
         # Load credentials file
@@ -529,14 +436,6 @@ def main():
             print("Destroy cancelled.")
             sys.exit(0)
 
-    if "always-on" in envs_to_destroy:
-        _prepare_always_on_destroy(creds)
-
-    if "airline-demo" in envs_to_destroy:
-        from .airport_datagen import stop_previous_stream
-
-        stop_previous_stream(root)  # the live stream would keep writing to topics destroy is about to delete
-
     # Step 5: Destroy environments
     print("\n=== Starting Destroy ===")
     for env in envs_to_destroy:
@@ -555,12 +454,6 @@ def main():
         if env == "core":
             release_deleted_environment(env_path)
         destroyed = run_terraform_destroy(env_path)
-        if destroyed and env == "agentic-pit-decisions":
-            _cleanup_pit_decisions(root)
-        if destroyed and env == "always-on":
-            (root / ALWAYS_ON_CARD).unlink(missing_ok=True)
-        if not destroyed and env == "tableflow" and release_provider_integration(env_path):
-            destroyed = run_terraform_destroy(env_path)
 
         if destroyed:
             cleanup_terraform_artifacts(env_path)
@@ -576,17 +469,10 @@ def main():
             )
             sys.exit(1)
 
-    if args.lab:
-        _forget_lab(root / "credentials.env", args.lab, args.testing)
-        print("\n✓ Destroy process completed! Core and any other lab are still deployed.")
-        return
-
     _cleanup_mcp(root)
     unregister_rtce_server()
     print("✓ Removed the RTCE MCP server registration")
-    _cleanup_pit_decisions(root)
 
-    # With nothing deployed, the next deploy can be either kind again and asks which lab.
     creds_file = root / "credentials.env"
     saved = dotenv_values(str(creds_file)) if creds_file.exists() else {}
     if not args.testing:  # before the settings go: its warning names CONFLUENT_DEPLOYED_AS

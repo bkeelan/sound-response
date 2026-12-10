@@ -17,7 +17,7 @@ variable "resource_prefix" {
 }
 
 variable "deployment_name" {
-  description = "Fixed base name for every named resource, for a recorded demo: RIVER-AIR-PROD gives RIVER-AIR-PROD-ENV, RIVER-AIR-PROD-CLUSTER, and so on. Leave empty (the default) to use resource_prefix plus a random suffix, so workshop deployments can coexist."
+  description = "Fixed base name for every named resource, for a recorded demo: SOUND-RESPONSE gives SOUND-RESPONSE-ENV, SOUND-RESPONSE-CLUSTER, and so on. Leave empty (the default) to use resource_prefix plus a random suffix, so workshop deployments can coexist."
   type        = string
   default     = ""
 
@@ -28,7 +28,7 @@ variable "deployment_name" {
 }
 
 variable "environment_name" {
-  description = "Optional base name for just the environment, cluster, and compute pool (RIVER-AIR-PROD gives RIVER-AIR-PROD-ENV). Defaults to deployment_name. Service accounts and API keys keep deployment_name, because their names must be unique across the organization."
+  description = "Optional base name for just the environment, cluster, and compute pool (SOUND-RESPONSE gives SOUND-RESPONSE-ENV). Defaults to deployment_name. Service accounts and API keys keep deployment_name, because their names must be unique across the organization."
   type        = string
   default     = ""
 
@@ -65,30 +65,6 @@ variable "confluent_cloud_api_secret" {
   description = "Confluent Cloud API Secret"
   type        = string
   sensitive   = true
-}
-
-# AWS credentials for the Tableflow S3/Glue provider integration
-# (terraform/tableflow/analytics.tf). Optional: leave empty and
-# deploy skips terraform/tableflow instead of failing.
-variable "aws_tableflow_access_key" {
-  description = "AWS Access Key ID for the Tableflow S3/Glue provider integration (optional)"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "aws_tableflow_secret_key" {
-  description = "AWS Secret Access Key for the Tableflow S3/Glue provider integration"
-  type        = string
-  sensitive   = true
-  default     = ""
-}
-
-variable "aws_tableflow_session_token" {
-  description = "AWS Session Token for temporary Tableflow credentials (required when the access key starts with ASIA)"
-  type        = string
-  sensitive   = true
-  default     = ""
 }
 
 # Deploy into an environment the attendee already has. They may be only EnvironmentAdmin there,

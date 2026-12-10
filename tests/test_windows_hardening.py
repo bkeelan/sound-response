@@ -64,15 +64,6 @@ def test_a_locked_file_after_deleting_the_key_doesnt_crash_destroy(monkeypatch, 
     assert "Deleted the deploy API key" in out and "TF_VAR_confluent_cloud_api_key" in out  # says what to remove
 
 
-def test_a_locked_file_doesnt_crash_a_lab_only_destroy(monkeypatch, tmp_path, capsys):
-    creds_file = tmp_path / "credentials.env"
-    creds_file.write_text("DEPLOY_LABS=flight-disruptions\nTF_VAR_workshop=true\n", encoding="utf-8")
-    monkeypatch.setattr(destroy, "unset_key", _locked)
-    monkeypatch.setattr(destroy.time, "sleep", lambda s: None)
-    destroy._forget_lab(creds_file, "flight-disruptions")
-    assert "credentials.env is busy" in capsys.readouterr().out
-
-
 def test_a_key_already_deleted_is_forgotten_quietly(monkeypatch, tmp_path, capsys):
     """The API rejects the key and the deploying account's CLI can't see it either: it's gone, not lost."""
     creds_file = _creds(tmp_path, "CONFLUENT_DEPLOYED_AS=owner@example.com\nCONFLUENT_DEPLOYED_ORG=org-1\n")
