@@ -119,6 +119,19 @@ uv run console --fake tmp/drill-dry-run                         # http://127.0.0
 
 The same commands work in Windows PowerShell. Without `--fake`, `uv run console` reads the deployed Lightning Tables with the Global API key from `credentials.env` and writes operator ACCEPT/REJECT decisions to the `decisions` topic. It binds to 127.0.0.1 and has no login; keep it that way. Hazard attribution (USGS, NWS) appears only while a real hazard is on the map.
 
+## Test the producers locally
+
+A local Kafka broker and Schema Registry (Docker Compose) let you test the producers (`drill`, `hazard-ingest` and the console's decisions writer) for serialization, key-format and schema-registration bugs without spending Confluent Cloud credit.
+
+```bash
+docker compose up -d       # Kafka on localhost:9092, Schema Registry on localhost:8081
+uv run local-topics        # create the 8 source topics, 1 partition each
+uv run local-smoke         # produce with --local, read every topic back, print a table
+docker compose down -v     # stop and delete the broker's data
+```
+
+The same commands work in Windows PowerShell. Add `--local` (or set `SOUND_RESPONSE_LOCAL=1`) to `uv run drill`, `uv run hazard-ingest` or `uv run console --fake DIR` to produce to the local broker. `uv run local-smoke` exits non-zero if a topic is empty or a record does not deserialize. Flink, Lightning Tables and the agents cannot run locally, and the local broker is never part of the demo data path. Locally the producers register their inline schemas; in the cloud the Flink tables own them, so a schema or key mismatch against the Flink DDL still only shows up on Confluent Cloud.
+
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:

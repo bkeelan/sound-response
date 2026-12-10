@@ -19,6 +19,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Protocol
 
+from scripts import local_kafka
+
 TOPIC = "hazard_raw"
 MIN_INTERVAL = 30  # Seconds. USGS and NWS ask for polite polling; the demo needs one poll a minute at most.
 DEFAULT_INTERVAL = 60
@@ -129,28 +131,10 @@ class KafkaSink:
         from confluent_kafka.schema_registry.avro import AvroSerializer
         from confluent_kafka.serialization import StringSerializer
 
-        registry = SchemaRegistryClient(
-            {
-                "url": credentials["schema_registry_url"],
-                "basic.auth.user.info": (
-                    f"{credentials['schema_registry_api_key']}:{credentials['schema_registry_api_secret']}"
-                ),
-            }
-        )
-        self.producer = Producer(
-            {
-                "bootstrap.servers": credentials["bootstrap_servers"],
-                "security.protocol": "SASL_SSL",
-                "sasl.mechanism": "PLAIN",
-                "sasl.username": credentials["kafka_api_key"],
-                "sasl.password": credentials["kafka_api_secret"],
-                "linger.ms": 20,
-            }
-        )
-        # The topic's Flink table owns the registered schema; never register a competing one from here.
-        self.serializer = AvroSerializer(
-            registry, HAZARD_RAW_SCHEMA, conf={"auto.register.schemas": False, "use.latest.version": True}
-        )
+        registry = SchemaRegistryClient(local_kafka.registry_config(credentials))
+        self.producer = Producer(local_kafka.producer_config(credentials))
+        # In the cloud the topic's Flink table owns the registered schema; never register a competing one from here.
+        self.serializer = AvroSerializer(registry, HAZARD_RAW_SCHEMA, conf=local_kafka.serializer_conf(credentials))
         self.key_serializer = StringSerializer("utf_8")
 
     def write(self, topic: str, key: str, value: dict) -> None:
@@ -276,6 +260,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--state", metavar="FILE", help=f"dedupe state file (default {DEFAULT_STATE}; none in --dry-run)"
     )
+    local_kafka.add_local_argument(parser)
     parser.add_argument("--clock", metavar="ISO8601", help="pin fetched_at to this UTC instant (deterministic output)")
     return parser.parse_args(argv)
 
@@ -305,9 +290,7 @@ def main(
         if args.dry_run:
             sink = JsonlSink(args.dry_run)
         else:
-            from .terraform import extract_kafka_credentials, get_project_root
-
-            sink = KafkaSink(extract_kafka_credentials("terraform", get_project_root()))
+            sink = KafkaSink(local_kafka.resolve_credentials(args.local))
     # A dry run must not consume dedupe state that a later real run needs.
     state = Path(args.state) if args.state else (None if args.dry_run else DEFAULT_STATE)
     poller = Poller(fetcher, sink, state, clock)

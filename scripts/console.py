@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from scripts import local_kafka
 from scripts.lightning_client import (
     CachedLightning,
     FakeLightning,
@@ -168,10 +169,9 @@ def create_app(lightning, sink) -> FastAPI:
     return app
 
 
-def _live_backends():
+def _live_backends(local: bool = False):
     from scripts import setup_rtce as rtce
     from scripts.producer import KafkaSink
-    from scripts.terraform import extract_kafka_credentials, get_project_root
 
     creds_file = rtce._find_credentials_file()
     creds = rtce._load_env_file(creds_file)
@@ -183,12 +183,13 @@ def _live_backends():
     infra = rtce._get_infra(creds_file)
     host = f"https://sql.{infra['region']}.{infra.get('cloud', 'aws').lower() or 'aws'}.confluent.cloud"
     client = LightningClient(host, key, secret, infra["env_id"], infra["cluster_id"])
-    return client, KafkaSink(extract_kafka_credentials("terraform", get_project_root()))
+    return client, KafkaSink(local_kafka.resolve_credentials(local))
 
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="console", description="Sound Response dispatch console.")
     p.add_argument("--fake", metavar="DIR", help="serve from JSONL files in DIR (drill --dry-run output)")
+    local_kafka.add_local_argument(p)
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--host", default="127.0.0.1", help="bind address; the console has no login, keep it local")
     p.add_argument("--ttl", type=float, default=3.0, help="seconds a Lightning result is cached")
@@ -204,8 +205,14 @@ def main(argv: list[str] | None = None) -> int:
                 f"{directory} does not exist. Create it with: uv run drill --drill --dry-run {directory} --speed 1000"
             )
         backend, sink = FakeLightning(directory), FakeSink(directory)
+        if local_kafka.enabled(
+            args.local
+        ):  # offline reads, but decisions go to the local broker as they would to the cloud
+            from scripts.producer import KafkaSink
+
+            sink = KafkaSink(local_kafka.resolve_credentials(True))
     else:
-        backend, sink = _live_backends()
+        backend, sink = _live_backends(args.local)
     import uvicorn
 
     from scripts.local_port import ensure_port_free

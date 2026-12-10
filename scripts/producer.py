@@ -10,6 +10,8 @@ import logging
 from datetime import datetime, timezone
 from pathlib import Path
 
+from scripts import local_kafka
+
 TS = {"type": "long", "logicalType": "timestamp-millis"}
 
 
@@ -141,6 +143,8 @@ class JsonlSink:
 class KafkaSink:
     """Produces Avro records the way the quickstart's generator does (SASL_SSL, Schema Registry basic auth).
 
+    With local credentials (scripts/local_kafka.py) it talks PLAINTEXT to the Compose broker instead.
+
     The registered value schema (created by the Flink DDL) wins over the inline one when it exists, and the record
     is cut down to its fields: whether Flink puts the raw key column into the value schema is the one thing the
     inline schemas cannot know.
@@ -151,24 +155,9 @@ class KafkaSink:
         from confluent_kafka.schema_registry import SchemaRegistryClient
         from confluent_kafka.serialization import StringSerializer
 
-        self.schema_registry = SchemaRegistryClient(
-            {
-                "url": credentials["schema_registry_url"],
-                "basic.auth.user.info": (
-                    f"{credentials['schema_registry_api_key']}:{credentials['schema_registry_api_secret']}"
-                ),
-            }
-        )
-        self.producer = Producer(
-            {
-                "bootstrap.servers": credentials["bootstrap_servers"],
-                "security.protocol": "SASL_SSL",
-                "sasl.mechanism": "PLAIN",
-                "sasl.username": credentials["kafka_api_key"],
-                "sasl.password": credentials["kafka_api_secret"],
-                "linger.ms": 20,
-            }
-        )
+        self.credentials = credentials
+        self.schema_registry = SchemaRegistryClient(local_kafka.registry_config(credentials))
+        self.producer = Producer(local_kafka.producer_config(credentials))
         self.string = StringSerializer("utf_8")
         self.serializers = {}
 
@@ -177,16 +166,19 @@ class KafkaSink:
             from confluent_kafka.schema_registry.avro import AvroSerializer
             from confluent_kafka.schema_registry.error import SchemaRegistryError
 
-            try:
-                schema_str = self.schema_registry.get_latest_version(f"{topic}-value").schema.schema_str
-            except SchemaRegistryError as exc:
-                if exc.http_status_code != 404:
-                    raise
-                logging.warning("No registered schema for %s; using the inline one", topic)
-                schema_str = json.dumps(SCHEMAS[topic])
+            if local_kafka.is_local(self.credentials):
+                schema_str = json.dumps(SCHEMAS[topic])  # the inline schema is the thing under test
+            else:
+                try:
+                    schema_str = self.schema_registry.get_latest_version(f"{topic}-value").schema.schema_str
+                except SchemaRegistryError as exc:
+                    if exc.http_status_code != 404:
+                        raise
+                    logging.warning("No registered schema for %s; using the inline one", topic)
+                    schema_str = json.dumps(SCHEMAS[topic])
             fields = [f["name"] for f in json.loads(schema_str)["fields"]]
             serializer = AvroSerializer(
-                self.schema_registry, schema_str, conf={"auto.register.schemas": False, "use.latest.version": True}
+                self.schema_registry, schema_str, conf=local_kafka.serializer_conf(self.credentials)
             )
             self.serializers[topic] = (serializer, fields)
         return self.serializers[topic]

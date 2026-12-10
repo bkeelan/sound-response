@@ -40,6 +40,8 @@ lightning-table = "scripts.lightning_table:main"
 drill = "scripts.drill:main"
 hazard-ingest = "scripts.hazard_ingest:main"
 console = "scripts.console:main"
+local-topics = "scripts.local_kafka:topics_main"
+local-smoke = "scripts.local_smoke:main"
 
 [project.urls]
 Repository = "https://github.com/bkeelan/sound-response"

@@ -16,6 +16,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from scripts import local_kafka
 from scripts.exposure import haversine_km, quake_exposure
 
 DEFAULT_SEED = 42
@@ -411,6 +412,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--seed-only", action="store_true", help="write facilities, crews and shelters once, then exit")
     p.add_argument("--reset", action="store_true", help="tombstone every key a drill wrote (tmp/drill.keys)")
     p.add_argument("--resume", action="store_true", help="continue the previous drill on its original clock")
+    local_kafka.add_local_argument(p)
     p.add_argument("--duration-min", type=int, default=DEFAULT_DURATION_MIN)
     p.add_argument("--with-road", action="store_true", help="add the simulated road closure at T+25:00")
     p.add_argument("--auto-accept", action="store_true", help="send the nearest crew EN_ROUTE 60 s after each quake")
@@ -436,9 +438,8 @@ def main(argv: list[str] | None = None) -> int:
         sink = JsonlSink(dry_dir, suffix=".reset" if args.reset else "")
     else:
         from scripts.producer import KafkaSink
-        from scripts.terraform import extract_kafka_credentials, get_project_root
 
-        sink = KafkaSink(extract_kafka_credentials("terraform", get_project_root()))
+        sink = KafkaSink(local_kafka.resolve_credentials(args.local))
     try:
         if args.reset:
             return reset(sink, directory)
