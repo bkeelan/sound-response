@@ -12,19 +12,13 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+.ruff_cache/
 *.egg-info/
-
-# Node
-node_modules/
-npm-debug.log*
-dist/
-.next/
 
 # Env / secrets
 .env
 .env.*
 credentials.env
-API-KEYS-AWS.md
 *.pem
 *.key
 secrets/
@@ -45,15 +39,5 @@ crash.log
 tmp/
 .tmp/
 
-# Recordings (raw/large media only; keep recordings/manifest/ tracked)
-recordings/**/*.mp4
-recordings/**/*.mov
-
-# Local-only working docs (never commit)
-internal/
-handoffs/
-terraform/core/DEPLOYED_RESOURCES.md
-
-# Local-only scratch and provider lock files
-passenger-flight-join-example.md
-.terraform.lock.hcl
+# Local drill/ingest state and dry-run output live under tmp/ (ignored above); never write them elsewhere.
+# Provider lock files are committed on purpose: they pin provider hashes against a substituted release.

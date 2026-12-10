@@ -1,0 +1,7 @@
+# Secret scanning before anything reaches the public repo. Install once with `pre-commit install`.
+# tests/test_no_secrets.py covers the same ground in CI for committers without the hook.
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
