@@ -34,9 +34,9 @@ from scripts.lightning_client import (
 )
 
 STATIC = Path(__file__).parent / "static"
-# Lightning returns every upsert version newest-first by these columns; facility_state has no as_of, so `since`.
+# Lightning returns every upsert version newest-first by these columns (data-model.md: updated_at on the state tables).
 LATEST_BY = {
-    "facility_state": "since",
+    "facility_state": "updated_at",
     "zone_impact": "updated_at",
     "crews": "as_of",
     "shelter_inventory": "as_of",
