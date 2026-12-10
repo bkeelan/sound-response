@@ -1,5 +1,5 @@
 # ===========================================================================
-# Core infrastructure for the Streamhouse airport-disruption demo (AWS-only).
+# Core infrastructure for the Sound Response demo (AWS-only).
 #
 # Creates: environment, Kafka cluster, Flink compute pool, the app-manager
 # service account + API keys (Kafka / Schema Registry / Flink), the RTCE
@@ -11,8 +11,8 @@
 # owns every API key instead.
 #
 # Scenario-specific Flink objects (tables, maintained-state INSERTs, the
-# recovery model + agent) are NOT here — they live in terraform/airline-demo so
-# the reusable infra stays cleanly separated from the airport schema.
+# recovery model + agent) are NOT here — they live in terraform/sound-response so
+# the reusable infra stays cleanly separated from the Sound Response schema.
 # ===========================================================================
 
 resource "random_id" "resource_suffix" {
@@ -27,7 +27,7 @@ locals {
   fixed_name     = var.deployment_name != ""
   name           = local.fixed_name ? upper(var.deployment_name) : "${var.resource_prefix}-${random_id.resource_suffix.hex}"
 
-  # A fixed deployment name is written in capitals, labels included: RIVER-AIR-PROD-ENV.
+  # A fixed deployment name is written in capitals, labels included: SOUND-RESPONSE-ENV.
   # environment_name renames just the environment, cluster, and compute pool: service account
   # names must be unique across the organization, and another deployment may already hold them.
   display_name = {
@@ -149,7 +149,8 @@ resource "confluent_flink_compute_pool" "flinkpool-main" {
   display_name = local.display_name["compute-pool"]
   cloud        = local.cloud_provider
   region       = local.region
-  max_cfu      = 20
+  # Capped at 10 CFU to bound spend on a demo-sized pool; raise it if statements stall waiting for capacity.
+  max_cfu      = 10
   environment {
     id = local.env_id
   }
@@ -287,7 +288,7 @@ resource "confluent_api_key" "rtce-global" {
 
 # ---------------------------------------------------------------------------
 # app-manager ACLs — read/write/create topics + read groups, so datagen and
-# Flink can create and populate the airport topics. In an existing environment
+# Flink can create and populate the Sound Response topics. In an existing environment
 # the user's EnvironmentAdmin role covers this, so there are no ACLs.
 # ---------------------------------------------------------------------------
 

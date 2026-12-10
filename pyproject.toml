@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "streamhouse-demo"
+name = "sound-response"
 version = "0.1.0"
-description = "Streamhouse labs on Confluent Cloud: Flight Disruptions and Agentic Pit Decisions."
+description = "Sound Response: a Streamhouse for regional emergency operations (hackathon demo) on Confluent Cloud."
 readme = "README.md"
 authors = [
     {name = "Brenner Heintz", email = "bheintz@confluent.io"},
@@ -18,7 +18,6 @@ dependencies = [
     "python-dotenv>=1.0.0,<2.0",
     "requests>=2.31.0",
     "confluent-kafka[avro,schema-registry]>=2.4.0",
-    "boto3>=1.26.0,<2.0",
     "questionary>=2.0.0",
     "rich>=13.0.0",
     "tomlkit>=0.13.0",
@@ -38,19 +37,10 @@ destroy = "scripts.destroy:main"
 setup-mcp = "scripts.mcp_setup:main"
 setup-rtce = "scripts.setup_rtce:main"
 lightning-table = "scripts.lightning_table:main"
-airport-datagen = "scripts.airport_datagen:main"
-api-keys = "scripts.workshop_key_manager:main"
-airport-app = "scripts.airport_app:main"
-workshop-status = "scripts.workshop_checks:main"
-reset-demo-2 = "scripts.demo_reset:main"
-# Agentic Pit Decisions lab
-f1-race = "scripts.pit_decisions.race:main"
-f1-pitwall = "scripts.pit_decisions.pitwall.app:main"
-f1-sql = "scripts.pit_decisions.sql_shell:main"
-f1-reset = "scripts.pit_decisions.reset:main"
 
 [project.urls]
-Repository = "https://github.com/confluentinc/quickstart-streamhouse"
+Repository = "https://github.com/bkeelan/sound-response"
+Upstream = "https://github.com/confluentinc/quickstart-streamhouse"
 
 [tool.hatch.build.targets.wheel]
 packages = ["scripts"]
