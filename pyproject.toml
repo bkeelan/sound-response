@@ -37,6 +37,7 @@ destroy = "scripts.destroy:main"
 setup-mcp = "scripts.mcp_setup:main"
 setup-rtce = "scripts.setup_rtce:main"
 lightning-table = "scripts.lightning_table:main"
+hazard-ingest = "scripts.hazard_ingest:main"
 
 [project.urls]
 Repository = "https://github.com/bkeelan/sound-response"

@@ -87,6 +87,17 @@ uv run deploy --environment env-xxxxx
 
 </details>
 
+## Real hazard feeds
+
+Poll the public USGS earthquake feed (past hour) and NWS active alerts for Washington into the `hazard_raw` topic:
+
+```shell
+uv run hazard-ingest
+uv run hazard-ingest --once --dry-run tmp/hazard-dry-run
+```
+
+The second command makes one poll and writes `hazard_raw.jsonl` into that folder without producing anything. NWS requires a `User-Agent` header; the poller sends `sound-response-demo (contact: see repo)`, and you should put your own contact there (`USER_AGENT` in [`scripts/hazard_ingest.py`](./scripts/hazard_ingest.py)) if you run it for long. Please keep it to one poll per minute (the default; the poller refuses `--interval` below 30 seconds). Seen ids are remembered in `tmp/hazard_ingest.state.json`, so a restart does not re-emit them.
+
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:

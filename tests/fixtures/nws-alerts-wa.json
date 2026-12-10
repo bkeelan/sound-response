@@ -1,0 +1,1390 @@
+{
+    "@context": [
+        "https://geojson.org/geojson-ld/geojson-context.jsonld",
+        {
+            "@version": "1.1",
+            "wx": "https://api.weather.gov/ontology#",
+            "@vocab": "https://api.weather.gov/ontology#"
+        }
+    ],
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.907dba733a6b88188ded3de508d0955b6abbdb33.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.907dba733a6b88188ded3de508d0955b6abbdb33.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.907dba733a6b88188ded3de508d0955b6abbdb33.001.1",
+                "areaDesc": "Shoreline / Lynnwood / South Everett Area; Eastside; City of Seattle; Lowlands of Pierce and Southern King Counties; Northern Hood Canal; Eastern Kitsap County",
+                "geocode": {
+                    "SAME": [
+                        "053061",
+                        "053033",
+                        "053053",
+                        "053031",
+                        "053035"
+                    ],
+                    "UGC": [
+                        "WAZ313",
+                        "WAZ314",
+                        "WAZ315",
+                        "WAZ316",
+                        "WAZ322",
+                        "WAZ323"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ313",
+                    "https://api.weather.gov/zones/forecast/WAZ314",
+                    "https://api.weather.gov/zones/forecast/WAZ315",
+                    "https://api.weather.gov/zones/forecast/WAZ316",
+                    "https://api.weather.gov/zones/forecast/WAZ322",
+                    "https://api.weather.gov/zones/forecast/WAZ323"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.002.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.002.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T10:34:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.003.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.003.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T10:34:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T07:27:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.002.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.002.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T07:27:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.004.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.004.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T07:27:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.005.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.d41affe99aba8f22a08cfa7c481234cf7560c81b.005.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T07:27:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.004.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.004.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T10:34:00-08:00"
+                    },
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.005.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.78d7c4063681953b3f5da0c6d182383887eb60d3.005.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T10:34:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T11:35:00-08:00",
+                "effective": "2026-12-10T11:35:00-08:00",
+                "onset": "2026-12-10T11:35:00-08:00",
+                "expires": "2026-12-10T12:45:00-08:00",
+                "ends": "2026-12-10T12:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Wind Advisory issued December 10 at 11:35AM PST until December 10 at 12:00PM PST by NWS Seattle WA",
+                "description": "The threat has ended.",
+                "instruction": null,
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KSEW 101935"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY WILL EXPIRE AT NOON PST TODAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.EXP.KSEW.WI.Y.0017.000000T0000Z-261210T2000Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-10T12:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9be0a2840831a91ec56924e18e96cec3a3d54d37.003.1,2026-12-09T21:54:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9be0a2840831a91ec56924e18e96cec3a3d54d37.001.1,2026-12-09T21:54:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.409bc3d6c5c7d4044caf79486462d4ed365561ab.002.1,2026-12-09T20:16:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.4d65d7b558cd88e9dd37088cbf67593723a5245b.001.1,2026-12-09T10:07:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.151d0ca3222d550c55d41c7d28641fbc9b4f8482.001.1",
+            "type": "Feature",
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [
+                            -123.1,
+                            47.33
+                        ],
+                        [
+                            -123.16,
+                            47.28
+                        ],
+                        [
+                            -123.33,
+                            47.33
+                        ],
+                        [
+                            -123.25,
+                            47.34
+                        ],
+                        [
+                            -123.19,
+                            47.32
+                        ],
+                        [
+                            -123.15,
+                            47.35
+                        ],
+                        [
+                            -123.1,
+                            47.33
+                        ]
+                    ]
+                ]
+            },
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.151d0ca3222d550c55d41c7d28641fbc9b4f8482.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.151d0ca3222d550c55d41c7d28641fbc9b4f8482.001.1",
+                "areaDesc": "Mason, WA",
+                "geocode": {
+                    "SAME": [
+                        "053045"
+                    ],
+                    "UGC": [
+                        "WAC045"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/county/WAC045"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f9bb723ac7040225acd2cdd12afa7dbc01ce0802.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.f9bb723ac7040225acd2cdd12afa7dbc01ce0802.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-10T05:56:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T10:20:00-08:00",
+                "effective": "2026-12-10T10:20:00-08:00",
+                "onset": "2026-12-10T10:20:00-08:00",
+                "expires": "2026-12-10T19:00:00-08:00",
+                "ends": "2026-12-12T01:46:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Observed",
+                "urgency": "Immediate",
+                "event": "Flood Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Flood Warning issued December 10 at 10:20AM PST until December 12 at 1:46AM PST by NWS Seattle WA",
+                "description": "...The Flood Warning is extended for the following rivers in\nWashington...\n\nSkokomish River At Potlatch affecting Mason County.\n\n.A round of heavy rainfall today will continue to allow the Skokomish\nRiver to rise further today. Light showers will continue into Friday,\nbut the river should slowly fall into Saturday.\n\n* WHAT...Minor flooding is occurring and minor flooding is forecast.\n\n* WHERE...Skokomish River at Potlatch.\n\n* WHEN...Until late Friday night.\n\n* IMPACTS...At 16.5 feet, the Skokomish River will cause widespread\nflooding of pasture lands, with water flowing quickly over West\nBourgault Road and Skokomish Valley Road.\n\n* ADDITIONAL DETAILS...\n- At 9:30 AM PST Thursday the stage was 17.1 feet.\n- Recent Activity...The maximum river stage in the 24 hours ending\nat 9:30 AM PST Thursday was 17.1 feet.\n- Forecast...The river will rise to 17.4 feet late this afternoon.\nIt will then fall below flood stage tomorrow afternoon but remain\nin action stage. Additional rainfall this weekend and into early\nnext week will allow the river to fluctuate and keep river levels\nelevated.\n- http://www.weather.gov/safety/flood",
+                "instruction": "Turn around, don't drown when encountering flooded roads. Most flood\ndeaths occur in vehicles.\n\nMotorists should not attempt to drive around barricades or drive cars\nthrough flooded areas.\n\nAdditional information is available at www.weather.gov.\n\nThe next statement will be issued this evening at 700 PM PST.",
+                "response": "Avoid",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "FLSSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WGUS86 KSEW 101820"
+                    ],
+                    "NWSheadline": [
+                        "FLOOD WARNING NOW IN EFFECT UNTIL LATE FRIDAY NIGHT"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.EXT.KSEW.FL.W.0041.000000T0000Z-261212T0946Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-12T01:46:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.9e19d80768f31d5ef064b5aba8502b6826a304fc.001.1,2026-12-09T23:38:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.8c21a3c3ab3c347b8d7f2d34bb3be133ed92a8ca.001.1,2026-12-09T15:36:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.fb39104c78a1fad3cfb73b54d3385fd12170aed5.001.1,2026-12-09T11:23:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "FLS"
+                    ],
+                    "NationalWeatherService": [
+                        "FLW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.001.1",
+                "areaDesc": "Moses Lake Area; Upper Columbia Basin; Okanogan Valley; Waterville Plateau",
+                "geocode": {
+                    "SAME": [
+                        "053001",
+                        "053025",
+                        "053017",
+                        "053043",
+                        "053047"
+                    ],
+                    "UGC": [
+                        "WAZ034",
+                        "WAZ035",
+                        "WAZ043",
+                        "WAZ044"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ034",
+                    "https://api.weather.gov/zones/forecast/WAZ035",
+                    "https://api.weather.gov/zones/forecast/WAZ043",
+                    "https://api.weather.gov/zones/forecast/WAZ044"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4438d43f5209f54f8f1e4f63a350bcfe81692cdc.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4438d43f5209f54f8f1e4f63a350bcfe81692cdc.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T20:44:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T09:40:00-08:00",
+                "effective": "2026-12-10T09:40:00-08:00",
+                "onset": "2026-12-10T10:00:00-08:00",
+                "expires": "2026-12-10T22:00:00-08:00",
+                "ends": "2026-12-10T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Spokane WA",
+                "headline": "Wind Advisory issued December 10 at 9:40AM PST until December 10 at 10:00PM PST by NWS Spokane WA",
+                "description": "* WHAT...South winds expected 20 to 30 mph in the afternoon switching\nwest in the evening. Wind gusts up to 40 to 50 mph expected.\n\n* WHERE...Okanogan, Coulee City, Creston, Badger Mountain Road,\nHarrington, Quincy, Tonasket, Disautel Pass, Brewster, Odessa,\nNespelem, Moses Lake, Omak, Oroville, Grand Coulee, Ephrata,\nWaterville, Ritzville, Othello, Wilbur, Mansfield, and Bridgeport.\n\n* WHEN...Until 10 PM PST this evening.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWOTX"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KOTX 101740"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT UNTIL 10 PM PST THIS EVENING"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KOTX.WI.Y.0010.261210T1800Z-261211T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-10T22:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.eba72abf0eca02b4c867812b1de14251d9712153.001.1,2026-12-09T11:44:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.c2f09b98528de217b4e223b59903036e56000925.002.1",
+                "areaDesc": "Coeur d'Alene Area; Idaho Palouse; Lewiston Area; Lower Garfield and Asotin Counties; Washington Palouse; Spokane Area",
+                "geocode": {
+                    "SAME": [
+                        "016055",
+                        "016009",
+                        "016057",
+                        "016069",
+                        "053003",
+                        "053023",
+                        "053063",
+                        "053075",
+                        "053043"
+                    ],
+                    "UGC": [
+                        "IDZ002",
+                        "IDZ003",
+                        "IDZ026",
+                        "WAZ032",
+                        "WAZ033",
+                        "WAZ036"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/IDZ002",
+                    "https://api.weather.gov/zones/forecast/IDZ003",
+                    "https://api.weather.gov/zones/forecast/IDZ026",
+                    "https://api.weather.gov/zones/forecast/WAZ032",
+                    "https://api.weather.gov/zones/forecast/WAZ033",
+                    "https://api.weather.gov/zones/forecast/WAZ036"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.4438d43f5209f54f8f1e4f63a350bcfe81692cdc.002.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.4438d43f5209f54f8f1e4f63a350bcfe81692cdc.002.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T20:44:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T09:40:00-08:00",
+                "effective": "2026-12-10T09:40:00-08:00",
+                "onset": "2026-12-10T16:00:00-08:00",
+                "expires": "2026-12-11T04:00:00-08:00",
+                "ends": "2026-12-11T04:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Spokane WA",
+                "headline": "Wind Advisory issued December 10 at 9:40AM PST until December 11 at 4:00AM PST by NWS Spokane WA",
+                "description": "* WHAT...Southwest winds 20 to 30 mph with gusts up to 50 mph\nexpected.\n\n* WHERE...Fairfield, Spokane Valley, Davenport, La Crosse, Pomeroy,\nPullman, Uniontown, Tekoa, Clarkston, Colfax, Hayden, Lewiston\nGrade, Rockford, Genesee, Culdesac, Downtown Spokane, Oakesdale,\nCoeur d'Alene, Worley, Airway Heights, Alpowa Summit, Potlatch,\nGifford, Rosalia, Post Falls, Lewiston, Peck, Cheney, Lapwai,\nPlummer, and Moscow.\n\n* WHEN...From 4 PM this afternoon to 4 AM PST Friday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWOTX"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KOTX 101740"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT FROM 4 PM THIS AFTERNOON TO 4 AM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KOTX.WI.Y.0010.261211T0000Z-261211T1200Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T04:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.eba72abf0eca02b4c867812b1de14251d9712153.001.1,2026-12-09T11:44:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.003.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.003.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.003.1",
+                "areaDesc": "Northern Blue Mountains of Oregon; Northwest Blue Mountains",
+                "geocode": {
+                    "SAME": [
+                        "041059",
+                        "041061",
+                        "041063",
+                        "053013",
+                        "053071"
+                    ],
+                    "UGC": [
+                        "ORZ502",
+                        "WAZ030"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ502",
+                    "https://api.weather.gov/zones/forecast/WAZ030"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.838f2421e2926ab0ed186c9394425adcb37d728b.002.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.838f2421e2926ab0ed186c9394425adcb37d728b.002.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T21:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T07:03:00-08:00",
+                "effective": "2026-12-10T07:03:00-08:00",
+                "onset": "2026-12-10T16:00:00-08:00",
+                "expires": "2026-12-10T15:30:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Weather Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Pendleton OR",
+                "headline": "Winter Weather Advisory issued December 10 at 7:03AM PST until December 11 at 10:00PM PST by NWS Pendleton OR",
+                "description": "* WHAT...Snow expected. Total snow accumulations of 5 to 10 inches,\nhighest amounts above 5000 feet. Winds gusting as high as 45 mph.\n\n* WHERE...In Oregon, Northern Blue Mountains of Oregon. In\nWashington, Northwest Blue Mountains.\n\n* WHEN...From 4 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Periods of moderate and heavy snow will combine with low\nvisibilities to create difficult driving conditions. Gusty winds\ncould bring down tree branches.\n\n* ADDITIONAL DETAILS...Lower snowfall totals are forecast below 5000\nfeet.",
+                "instruction": "Slow down and use caution while traveling. In Oregon, the latest road\nconditions can be obtained by visiting tripcheck.com online, or by\ncalling 5 1 1. In Washington, the latest road conditions can be\nobtained by visiting the website wsdot.wa.gov/travel.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWPDT"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KPDT 101503"
+                    ],
+                    "NWSheadline": [
+                        "WINTER WEATHER ADVISORY REMAINS IN EFFECT FROM 4 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPDT.WW.Y.0016.261211T0000Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WWY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.dbd02f3300d0d53e51d72ca7096b83715fb7232f.002.1",
+                "areaDesc": "Upper Slopes of the Eastern Washington Cascades Crest",
+                "geocode": {
+                    "SAME": [
+                        "053037",
+                        "053077"
+                    ],
+                    "UGC": [
+                        "WAZ522"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ522"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.838f2421e2926ab0ed186c9394425adcb37d728b.003.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.838f2421e2926ab0ed186c9394425adcb37d728b.003.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T21:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T07:03:00-08:00",
+                "effective": "2026-12-10T07:03:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T15:30:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Weather Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Pendleton OR",
+                "headline": "Winter Weather Advisory issued December 10 at 7:03AM PST until December 11 at 10:00PM PST by NWS Pendleton OR",
+                "description": "* WHAT...Moderate to heavy snow expected. Total snow accumulations\nbetween 6 and 12 inches. Winds gusting as high as 30 to 40 mph.\n\n* WHERE...Upper Slopes of the Eastern Washington Cascades Crest.\n\n* WHEN...From 1 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Significant snowfall with periods of heavy snowfall rates\nwill combine with low visibility to create very difficult driving\nconditions. Gusty winds could bring down tree branches. Roads, and\nespecially bridges and overpasses, will likely become slick and\nhazardous.\n\n* ADDITIONAL DETAILS...Lower snowfall totals are forecast below 5000\nfeet.",
+                "instruction": "Slow down and use caution while traveling. The latest road conditions\ncan be obtained by visiting the website wsdot.wa.gov/travel.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWPDT"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KPDT 101503"
+                    ],
+                    "NWSheadline": [
+                        "WINTER WEATHER ADVISORY REMAINS IN EFFECT FROM 1 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPDT.WW.Y.0016.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.e5ea0c1845b1455a196cb81a4603369504e808d9.002.1,2026-12-09T10:15:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.5f9fb6b47d74f834ea443bc90a238bb53b488041.001.1,2026-12-08T20:23:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.b5197c1025dea2a46e08f517434eb7831af30b1a.001.1,2026-12-08T14:35:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.bc20a58b4a72a9eddc720a0592efc2b2edf42efa.001.1,2026-12-08T11:12:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WWY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.002.1",
+                "areaDesc": "Yakima Valley",
+                "geocode": {
+                    "SAME": [
+                        "053077"
+                    ],
+                    "UGC": [
+                        "WAZ027"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ027"
+                ],
+                "references": [],
+                "sent": "2026-12-10T07:01:00-08:00",
+                "effective": "2026-12-10T07:01:00-08:00",
+                "onset": "2026-12-10T10:00:00-08:00",
+                "expires": "2026-12-10T15:30:00-08:00",
+                "ends": "2026-12-11T04:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Pendleton OR",
+                "headline": "Wind Advisory issued December 10 at 7:01AM PST until December 11 at 4:00AM PST by NWS Pendleton OR",
+                "description": "* WHAT...Southwest winds 20 to 30 mph with gusts up to 50 mph\nexpected.\n\n* WHERE...Yakima Valley.\n\n* WHEN...Until 4 AM PST Friday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPDT"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPDT 101501"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT UNTIL 4 AM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPDT.WI.Y.0041.261210T1800Z-261211T1200Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T04:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a6ddb590f792ec020c8122a4218f13a0faee3d9d.001.1,2026-12-09T21:06:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.f177b886361263a7079d1963464138876fd24dc4.001.1",
+                "areaDesc": "Lower Columbia Basin of Oregon; Grande Ronde Valley; Foothills of the Northern Blue Mountains of Oregon; Foothills of the Southern Blue Mountains of Oregon; North Central Oregon; Central Oregon; Kittitas Valley; Lower Columbia Basin of Washington; Foothills of the Blue Mountains of Washington; Simcoe Highlands",
+                "geocode": {
+                    "SAME": [
+                        "041049",
+                        "041059",
+                        "041061",
+                        "041021",
+                        "041069",
+                        "041055",
+                        "041065",
+                        "041013",
+                        "041017",
+                        "041031",
+                        "053037",
+                        "053077",
+                        "053005",
+                        "053021",
+                        "053039",
+                        "053071",
+                        "053013"
+                    ],
+                    "UGC": [
+                        "ORZ044",
+                        "ORZ049",
+                        "ORZ507",
+                        "ORZ508",
+                        "ORZ510",
+                        "ORZ511",
+                        "WAZ026",
+                        "WAZ028",
+                        "WAZ029",
+                        "WAZ521"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ044",
+                    "https://api.weather.gov/zones/forecast/ORZ049",
+                    "https://api.weather.gov/zones/forecast/ORZ507",
+                    "https://api.weather.gov/zones/forecast/ORZ508",
+                    "https://api.weather.gov/zones/forecast/ORZ510",
+                    "https://api.weather.gov/zones/forecast/ORZ511",
+                    "https://api.weather.gov/zones/forecast/WAZ026",
+                    "https://api.weather.gov/zones/forecast/WAZ028",
+                    "https://api.weather.gov/zones/forecast/WAZ029",
+                    "https://api.weather.gov/zones/forecast/WAZ521"
+                ],
+                "references": [],
+                "sent": "2026-12-10T07:01:00-08:00",
+                "effective": "2026-12-10T07:01:00-08:00",
+                "onset": "2026-12-10T10:00:00-08:00",
+                "expires": "2026-12-10T15:30:00-08:00",
+                "ends": "2026-12-11T04:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Alert",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Wind Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Pendleton OR",
+                "headline": "Wind Advisory issued December 10 at 7:01AM PST until December 11 at 4:00AM PST by NWS Pendleton OR",
+                "description": "* WHAT...Southwest winds 20 to 30 mph with gusts up to 50 mph\nexpected.\n\n* WHERE...Foothills of the Blue Mountains of Oregon and Washington,\nLower Columbia Basin of Oregon and Washington, Grande Ronde Valley,\nNorth Central Oregon, Central Oregon, Kittitas Valley, and Simcoe\nHighlands.\n\n* WHEN...Until 4 AM PST Friday.\n\n* IMPACTS...Gusty winds will blow around unsecured objects. Tree\nlimbs could be blown down and a few power outages may result.",
+                "instruction": "Winds this strong can make driving difficult, especially for high\nprofile vehicles. Use extra caution.\n\nSecure outdoor objects.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "NPWPDT"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS76 KPDT 101501"
+                    ],
+                    "NWSheadline": [
+                        "WIND ADVISORY REMAINS IN EFFECT UNTIL 4 AM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPDT.WI.Y.0041.261210T1800Z-261211T1200Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T04:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.a6ddb590f792ec020c8122a4218f13a0faee3d9d.002.1,2026-12-09T21:06:00-08:00 w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.c82be70ecfac3458236c542963fc147b924a8085.001.1,2026-12-09T12:25:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WIY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.003.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.003.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.003.1",
+                "areaDesc": "Olympics",
+                "geocode": {
+                    "SAME": [
+                        "053009",
+                        "053031",
+                        "053027",
+                        "053045"
+                    ],
+                    "UGC": [
+                        "WAZ328"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ328"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.003.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.003.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T15:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T02:56:00-08:00",
+                "effective": "2026-12-10T02:56:00-08:00",
+                "onset": "2026-12-10T10:00:00-08:00",
+                "expires": "2026-12-10T16:00:00-08:00",
+                "ends": "2026-12-11T07:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Weather Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Winter Weather Advisory issued December 10 at 2:56AM PST until December 11 at 7:00AM PST by NWS Seattle WA",
+                "description": "* WHAT...Snow expected. Total snow accumulations up to 6 to 12\ninches. Winds gusting as high as 35 mph.\n\n* WHERE...Olympics.\n\n* WHEN...From 10 AM this morning to 7 AM PST Friday.\n\n* IMPACTS...Plan on slippery road conditions.\n\n* ADDITIONAL DETAILS...Snow levels will drop to 1500-2000 feet by\nThursday night.",
+                "instruction": "Slow down and use caution while traveling. The latest road conditions\nfor the state you are calling from can be obtained by calling 5 1 1.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KSEW 101056"
+                    ],
+                    "NWSheadline": [
+                        "WINTER WEATHER ADVISORY REMAINS IN EFFECT FROM 10 AM THIS MORNING TO 7 AM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KSEW.WW.Y.0020.261210T1800Z-261211T1500Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T07:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WWY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.001.1",
+                "areaDesc": "Cascades of Whatcom and Skagit Counties; Cascades of Snohomish and Northern King Counties",
+                "geocode": {
+                    "SAME": [
+                        "053073",
+                        "053057",
+                        "053061",
+                        "053033"
+                    ],
+                    "UGC": [
+                        "WAZ301",
+                        "WAZ302"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ301",
+                    "https://api.weather.gov/zones/forecast/WAZ302"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.001.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.001.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T15:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T02:56:00-08:00",
+                "effective": "2026-12-10T02:56:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T16:00:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Storm Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Winter Storm Warning issued December 10 at 2:56AM PST until December 11 at 10:00PM PST by NWS Seattle WA",
+                "description": "* WHAT...Heavy snow expected. Total snow accumulations between 10 and\n20 inches possible. Winds could gust as high as 35 mph.\n\n* WHERE...Cascades of Snohomish and Northern King Counties and\nCascades of Whatcom and Skagit Counties.\n\n* WHEN...From 1 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Travel could be very difficult to impossible.\n\n* ADDITIONAL DETAILS...Snow levels will drop to 1500-2000 feet on\nFriday, with rates up to 1 inch per hour.",
+                "instruction": "If you must travel, keep an extra flashlight, food, and water in your\nvehicle in case of an emergency. The latest road conditions for the\nstate you are calling from can be obtained by calling 5 1 1.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KSEW 101056"
+                    ],
+                    "NWSheadline": [
+                        "WINTER STORM WARNING REMAINS IN EFFECT FROM 1 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KSEW.WS.W.0006.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.898c757e2e111003401c6fc7fe2464187e4b60dd.001.2,2026-12-09T10:26:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "WSW"
+                    ],
+                    "NationalWeatherService": [
+                        "WSW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.002.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.002.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.002.1",
+                "areaDesc": "Cascades of Pierce and Lewis Counties",
+                "geocode": {
+                    "SAME": [
+                        "053053",
+                        "053041"
+                    ],
+                    "UGC": [
+                        "WAZ304"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ304"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.002.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.002.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T15:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T02:56:00-08:00",
+                "effective": "2026-12-10T02:56:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T16:00:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Storm Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Winter Storm Warning issued December 10 at 2:56AM PST until December 11 at 10:00PM PST by NWS Seattle WA",
+                "description": "* WHAT...Heavy snow expected. Total snow accumulations up to 12 to 24\ninches. Winds gusting as high as 35 mph.\n\n* WHERE...Cascades of Pierce and Lewis Counties.\n\n* WHEN...From 1 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Travel could be very difficult to impossible. Gusty winds\ncould bring down tree branches.\n\n* ADDITIONAL DETAILS...Snow levels will drop to 1500-2000 feet on\nFriday, with rates up to 1 inch an hour.",
+                "instruction": "If you must travel, keep an extra flashlight, food, and water in your\nvehicle in case of an emergency. The latest road conditions for the\nstate you are calling from can be obtained by calling 5 1 1.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KSEW 101056"
+                    ],
+                    "NWSheadline": [
+                        "WINTER STORM WARNING REMAINS IN EFFECT FROM 1 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KSEW.WS.W.0006.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.898c757e2e111003401c6fc7fe2464187e4b60dd.002.2,2026-12-09T10:26:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "WSW"
+                    ],
+                    "NationalWeatherService": [
+                        "WSW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.004.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.004.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.25b2c35bc44daec0eecacfdb49b0ce4d646b8a27.004.1",
+                "areaDesc": "Cascades of Southern King County",
+                "geocode": {
+                    "SAME": [
+                        "053033"
+                    ],
+                    "UGC": [
+                        "WAZ303"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ303"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.004.1",
+                        "identifier": "urn:oid:2.49.0.1.840.0.3d2e061939be04e71fc5d91c21fc759094a1825f.004.1",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T15:03:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T02:56:00-08:00",
+                "effective": "2026-12-10T02:56:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T16:00:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Moderate",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Weather Advisory",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Seattle WA",
+                "headline": "Winter Weather Advisory issued December 10 at 2:56AM PST until December 11 at 10:00PM PST by NWS Seattle WA",
+                "description": "* WHAT...Snow expected. Total snow accumulations up to 5 to 10\ninches. Winds gusting as high as 35 mph.\n\n* WHERE...Cascades of Southern King County.\n\n* WHEN...From 1 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Travel could be difficult.\n\n* ADDITIONAL DETAILS...Snow levels will drop to 1500-2000 feet on\nFriday.",
+                "instruction": "Slow down and use caution while traveling. The latest road conditions\nfor the state you are calling from can be obtained by calling 5 1 1.",
+                "response": "Execute",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWSEW"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KSEW 101056"
+                    ],
+                    "NWSheadline": [
+                        "WINTER WEATHER ADVISORY REMAINS IN EFFECT FROM 1 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KSEW.WW.Y.0020.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ],
+                    "expiredReferences": [
+                        "w-nws.webmaster@noaa.gov,urn:oid:2.49.0.1.840.0.898c757e2e111003401c6fc7fe2464187e4b60dd.003.2,2026-12-09T10:26:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "NWS"
+                    ],
+                    "NationalWeatherService": [
+                        "WWY"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b8e44e5d92e152634ca56bdf0e84e27bbe940ba2.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.b8e44e5d92e152634ca56bdf0e84e27bbe940ba2.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.b8e44e5d92e152634ca56bdf0e84e27bbe940ba2.001.1",
+                "areaDesc": "North Oregon Cascades; Cascades of Marion and Linn Counties; Cascades of Lane County; South Washington Cascades",
+                "geocode": {
+                    "SAME": [
+                        "041005",
+                        "041027",
+                        "041051",
+                        "041047",
+                        "041043",
+                        "041039",
+                        "053059",
+                        "053015",
+                        "053011"
+                    ],
+                    "UGC": [
+                        "ORZ126",
+                        "ORZ127",
+                        "ORZ128",
+                        "WAZ211"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/ORZ126",
+                    "https://api.weather.gov/zones/forecast/ORZ127",
+                    "https://api.weather.gov/zones/forecast/ORZ128",
+                    "https://api.weather.gov/zones/forecast/WAZ211"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.77035a840ebe4ece6599687f439654f03b3c45e2.001.2",
+                        "identifier": "urn:oid:2.49.0.1.840.0.77035a840ebe4ece6599687f439654f03b3c45e2.001.2",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T09:57:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-10T00:50:00-08:00",
+                "effective": "2026-12-10T00:50:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T16:15:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Storm Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Portland OR",
+                "headline": "Winter Storm Warning issued December 10 at 12:50AM PST until December 11 at 10:00PM PST by NWS Portland OR",
+                "description": "* WHAT...Heavy snow expected above 2500 ft. Total snow accumulations\nbetween 10 to 14 inches at the Cascade passes and 13 to 17 inches\nof snow above 5000 ft. Winds could gust as high as 45 mph.\n\n* WHERE...In Oregon, North Oregon Cascades, Cascades of Lane County,\nand Cascades of Marion and Linn Counties. In Washington, South\nWashington Cascades.\n\n* WHEN...From 1 PM this afternoon to 10 PM PST Friday.\n\n* IMPACTS...Roads, and especially bridges and overpasses, will likely\nbecome slick and hazardous.\n\n* ADDITIONAL DETAILS...Highest snow accumulation will fall between 4\nPM Thursday to 4 AM Friday.",
+                "instruction": "Consider postponing travel until weather conditions improve.\n\nIf you must travel, be sure to slow down and allow extra time.\n\nIf your car becomes trapped in deep snow, be sure to keep your car\noff to stay safe from potential carbon monoxide poisoning.\n\nIf you are using a generator, be sure to keep it outdoors and away\nfrom windows and vents.\n\nBe aware that walking surfaces may be slick. Walk with extra care.\n\nBackcountry recreation is not advised.",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWPQR"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KPQR 100850"
+                    ],
+                    "NWSheadline": [
+                        "WINTER STORM WARNING REMAINS IN EFFECT FROM 1 PM THIS AFTERNOON TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KPQR.WS.W.0005.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "WSW"
+                    ],
+                    "NationalWeatherService": [
+                        "WSW"
+                    ]
+                }
+            }
+        },
+        {
+            "id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.da60f462174564c4a3e721243d107b21b50bd0a5.001.1",
+            "type": "Feature",
+            "geometry": null,
+            "properties": {
+                "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.da60f462174564c4a3e721243d107b21b50bd0a5.001.1",
+                "@type": "wx:Alert",
+                "id": "urn:oid:2.49.0.1.840.0.da60f462174564c4a3e721243d107b21b50bd0a5.001.1",
+                "areaDesc": "Western Chelan County",
+                "geocode": {
+                    "SAME": [
+                        "053007"
+                    ],
+                    "UGC": [
+                        "WAZ048"
+                    ]
+                },
+                "affectedZones": [
+                    "https://api.weather.gov/zones/forecast/WAZ048"
+                ],
+                "references": [
+                    {
+                        "@id": "https://api.weather.gov/alerts/urn:oid:2.49.0.1.840.0.d5d05c1e37e1188f53777626df9b73e0a7ed2375.001.3",
+                        "identifier": "urn:oid:2.49.0.1.840.0.d5d05c1e37e1188f53777626df9b73e0a7ed2375.001.3",
+                        "sender": "w-nws.webmaster@noaa.gov",
+                        "sent": "2026-12-09T09:51:00-08:00"
+                    }
+                ],
+                "sent": "2026-12-09T22:55:00-08:00",
+                "effective": "2026-12-09T22:55:00-08:00",
+                "onset": "2026-12-10T13:00:00-08:00",
+                "expires": "2026-12-10T16:00:00-08:00",
+                "ends": "2026-12-11T22:00:00-08:00",
+                "status": "Actual",
+                "messageType": "Update",
+                "category": "Met",
+                "severity": "Severe",
+                "certainty": "Likely",
+                "urgency": "Expected",
+                "event": "Winter Storm Warning",
+                "sender": "w-nws.webmaster@noaa.gov",
+                "senderName": "NWS Spokane WA",
+                "headline": "Winter Storm Warning issued December 9 at 10:55PM PST until December 11 at 10:00PM PST by NWS Spokane WA",
+                "description": "* WHAT...Heavy snow expected. Total snow accumulations between 10 and\n20 inches. Winds gusting as high as 30 mph.\n\n* WHERE...Stehekin, Holden Village, and Stevens Pass.\n\n* WHEN...From 1 PM Thursday to 10 PM PST Friday.\n\n* IMPACTS...Travel could be very difficult to impossible.\n\n* ADDITIONAL DETAILS...There is a 50% chance of 1 inch per hour\nsnowfall rates and 20% chance of 2 inch per hour snowfall rates\nThursday night into early Friday morning at Stevens Pass.",
+                "instruction": "If you must travel, keep an extra flashlight, food, and water in your\nvehicle in case of an emergency. For the latest travel information in\nWashington, go to https://wsdot.wa.gov/travel",
+                "response": "Prepare",
+                "note": null,
+                "parameters": {
+                    "AWIPSidentifier": [
+                        "WSWOTX"
+                    ],
+                    "WMOidentifier": [
+                        "WWUS46 KOTX 100655"
+                    ],
+                    "NWSheadline": [
+                        "WINTER STORM WARNING REMAINS IN EFFECT FROM 1 PM THURSDAY TO 10 PM PST FRIDAY"
+                    ],
+                    "BLOCKCHANNEL": [
+                        "EAS",
+                        "NWEM",
+                        "CMAS"
+                    ],
+                    "EAS-ORG": [
+                        "WXR"
+                    ],
+                    "VTEC": [
+                        "/O.CON.KOTX.WS.W.0007.261210T2100Z-261212T0600Z/"
+                    ],
+                    "eventEndingTime": [
+                        "2026-12-11T22:00:00-08:00"
+                    ]
+                },
+                "scope": "Public",
+                "code": "IPAWSv1.0",
+                "language": "en-US",
+                "web": "http://www.weather.gov",
+                "eventCode": {
+                    "SAME": [
+                        "WSW"
+                    ],
+                    "NationalWeatherService": [
+                        "WSW"
+                    ]
+                }
+            }
+        }
+    ],
+    "title": "Current watches, warnings, and advisories for Washington",
+    "updated": "2026-12-10T19:36:31+00:00"
+}
