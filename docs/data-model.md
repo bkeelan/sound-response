@@ -66,6 +66,15 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 - Re-plan: same agent, per `stale_dispatches` row, task prefixed with `stale_reason`.
 - `sitrep_agent`: per `nws_zone` when `zone_impact` or `dispatches` change (debounced 2 min); reply is one paragraph prefixed `DRILL:` when drilling.
 
+## Amendments from the first SQL pass (2026-12-10)
+
+- `facility_state` and `zone_impact` carry `updated_at`; Lightning may return every upsert version, so readers dedupe on it (both are in `setup_rtce.NEWEST_FIRST`).
+- `zone_impact` carries `source` (`SIMULATED`, `REAL`, `MIXED`, `NONE`) and `is_drill` (true only when every active exposure in the zone is simulated), so the DRILL invariant holds on aggregates too.
+- A `facility_state` row with no active exposure has `source = 'NONE'`, `is_drill = false`.
+- Crews and shelters have no zone of their own: a crew's `home_base` is its depot's facility name and a shelter's `name` equals its SHELTER facility's name, and `zone_impact` joins on those names. Facility names are unique per type (tested in `tests/test_facilities.py`), so the join is exact; if that ever changes, switch both to facility ids.
+- Earth radius in the haversine is 6371.0088 km in both `scripts/exposure.py` and the SQL.
+- A revised quake that shrinks its radius does not retract earlier exposure pairs; only an `EXPIRED` row clears them. Acceptable for the drill, documented as a limit.
+
 ## Naming note
 
 `name`, `type` and `action` are Flink reserved words, so the SQL writes them as `` `name` ``, `` `type` ``, `` `action` `` and Lightning queries as `"name"`, `"type"`, `"action"` (the same treatment the quickstart gives `key`). Avro field names are unaffected.
