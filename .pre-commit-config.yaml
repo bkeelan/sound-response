@@ -1,5 +1,6 @@
-# Secret scanning before anything reaches the public repo, and the full local check before every push (there is
-# no CI). `pre-commit install` installs both hook types (default_install_hook_types).
+# Secret scanning and lint before every commit, and the test suite before every push: there is no CI, so these hooks
+# are the only check before code reaches the public repo. `pre-commit install` installs both hook types
+# (default_install_hook_types).
 # tests/test_no_secrets.py covers the secret shapes for committers without the hook.
 default_install_hook_types: [pre-commit, pre-push]
 
@@ -10,8 +11,9 @@ repos:
       - id: gitleaks
         stages: [pre-commit]
 
-  # AGENTS.md's validation checklist (ruff check, pytest) plus the format check. pass_filenames is off because a
-  # push is checked as a whole tree, not as the files in the last commit.
+  # AGENTS.md's validation checklist (ruff check, pytest) plus the format check. Ruff runs at commit because it takes
+  # under a second; pytest waits for push. pass_filenames is off so each check covers the whole tree, not just the
+  # staged files: ruff's scope is set by its own arguments, and pytest has no per-file mode here.
   - repo: local
     hooks:
       - id: ruff-check
@@ -20,14 +22,14 @@ repos:
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
+        stages: [pre-commit]
       - id: ruff-format
         name: ruff format --check
         entry: uv run ruff format --check scripts tests
         language: system
         pass_filenames: false
         always_run: true
-        stages: [pre-push]
+        stages: [pre-commit]
       - id: pytest
         name: pytest
         entry: uv run pytest -q
