@@ -6,7 +6,7 @@ Instructions for AI coding agents and contributors working in this repository. `
 
 Sound Response is a hackathon demo of a Confluent Streamhouse for regional emergency operations in the Puget Sound area. The operator is a fictional regional emergency operations center. Real hazards (USGS earthquake GeoJSON, NWS alerts for Washington) and a simulated world (fictional facilities, crews, shelters, bridge sensors, and a scripted earthquake DRILL) flow into Kafka. Flink SQL computes facility exposure and risk; Lightning Tables serve current state; streaming agents (Claude via Flink Native Inference, with tools over the Real-Time Context Engine/MCP) dispatch crews, re-plan when conditions change, and write situation reports; a FastAPI + Leaflet dispatch console shows it. Built on the confluentinc/quickstart-streamhouse skeleton (Apache-2.0; keep `LICENSE` and the attribution in the README).
 
-Status: day-1 skeleton. `terraform/core` deploys; `terraform/sound-response` is an empty placeholder.
+Status: in progress. `terraform/sound-response` holds the source tables, the Flink SQL for exposure, facility state and zone impact, and the Lightning Tables, not yet run end to end in Confluent Cloud. The streaming agents are not built yet.
 
 ## Lab
 

@@ -13,7 +13,7 @@ Sound Response is a hackathon demo of a [Confluent Streamhouse](https://www.conf
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** The operator is a fictional regional emergency operations center. Every facility, crew, shelter, sensor, and the earthquake scenario are simulated and labeled DRILL or SIMULATED. No real agency, hospital, school, or company is named, and nothing here sends a real notification or dispatches a real resource. Real USGS and NWS data is shown as the hazard feed only; do not use this project for actual emergency decisions.
 
-**Status: day-1 skeleton.** Core Confluent Cloud infrastructure deploys; the Sound Response pipeline (`terraform/sound-response/`), data feeds, agents, and console are not built yet.
+**Status: in progress.** Built and tested locally: the hazard feeds, the scripted drill, the Flink SQL for exposure, facility state and zone impact, the Lightning Tables, and the console. Not yet run end to end in Confluent Cloud; the streaming agents are not built yet.
 
 ## Prerequisites
 
@@ -100,7 +100,7 @@ The second command makes one poll and writes `hazard_raw.jsonl` into that folder
 
 ## Run the drill
 
-The scripted earthquake drill seeds 120 fictional facilities, 20 crews and 4 shelters, then streams a 40-minute timeline (an M6.1 at T+3:00, an M5.4 at T+10:00, shelter S-02 filling by T+16:00, expiry at T+40:00). Every hazard row is `SIMULATED` with `is_drill = true`. The timeline is in [docs/data-model.md](./docs/data-model.md).
+The scripted earthquake drill seeds 120 fictional facilities, 20 crews and 4 shelters, then streams a 40-minute timeline (an M6.1 at T+3:00, an M5.4 at T+10:00, shelter S-02 full at T+15:30, expiry at T+40:00). Every hazard row is `SIMULATED` with `is_drill = true`. The timeline is in [docs/data-model.md](./docs/data-model.md).
 
 ```bash
 uv run drill --drill --dry-run tmp/drill-out    # no Confluent Cloud needed: one JSONL file per topic

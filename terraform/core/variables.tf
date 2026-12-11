@@ -45,7 +45,7 @@ variable "cloud_region" {
 }
 
 variable "kafka_cluster_type" {
-  description = "Kafka cluster type: basic (default), standard, or dedicated (1 CKU). Flink and Lightning/RTCE on a Basic cluster are UNVERIFIED for this lab; if statements or Lightning tables fail to start on Basic, set standard (the known-good fallback from the quickstart). Changing the type on an existing cluster replaces it. `uv run deploy` picks a type from the region (scripts/tfvars.py) unless TF_VAR_kafka_cluster_type is set."
+  description = "Kafka cluster type: basic (default), standard, or dedicated (1 CKU). Flink and Lightning/RTCE on a Basic cluster are UNVERIFIED for this lab; if statements or Lightning tables fail to start on Basic, set standard (the known-good fallback from the quickstart). Changing the type on an existing cluster replaces it. `uv run deploy` uses basic unless TF_VAR_kafka_cluster_type is set in credentials.env."
   type        = string
   default     = "basic"
 

@@ -4,7 +4,7 @@ Deploy Sound Response to Confluent Cloud.
 
 Runs, in order:
   1. terraform/core           - environment, cluster, Flink pool, service accounts, API keys, RTCE reader.
-  2. terraform/sound-response - the Sound Response Flink pipeline (empty in the day-1 skeleton).
+  2. terraform/sound-response - the Sound Response pipeline: source tables, Flink SQL statements, Lightning Tables.
   3. The Global API key for Lightning/RTCE reads, then the Flink connection ('rtce-connection') that the
      streaming agents' tools use to reach the Real-Time Context Engine.
 

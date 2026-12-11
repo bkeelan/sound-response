@@ -54,14 +54,14 @@ def write_tfvars_file(tfvars_path: Path, content: str) -> bool:
         return False
 
 
-# Regions whose deployments use a Dedicated Kafka cluster, which the hotel webhook connector
-# needs. Every other region gets Standard. TF_VAR_kafka_cluster_type overrides this.
+# Every region gets Basic unless TF_VAR_kafka_cluster_type (in credentials.env) overrides it. Changing the type
+# of an existing cluster replaces the cluster, so switching means destroy, set the variable, then deploy.
 
 
 def kafka_cluster_type(region: str, override: str | None = None) -> str:
     """The Kafka cluster type for a deployment: the override if set, else Basic (the cheapest type
-    Lightning Tables supports; Flink and RTCE on Basic are unverified, so `--cluster-type standard`
-    is the fallback)."""
+    Lightning Tables supports; Flink and RTCE on Basic are unverified, so
+    TF_VAR_kafka_cluster_type=standard is the fallback)."""
     return override or "basic"
 
 
@@ -86,7 +86,8 @@ def generate_core_tfvars_content(
             prefix plus a random suffix (optional)
         environment_name: Base name for just the environment, cluster, and compute pool
             (optional, defaults to deployment_name)
-        cluster_type: Kafka cluster type, standard or dedicated (optional, defaults to standard)
+        cluster_type: Kafka cluster type, basic, standard or dedicated (optional; when omitted the
+            line is left out and terraform/core's default, basic, applies)
 
     Returns:
         Formatted terraform.tfvars content
