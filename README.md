@@ -13,7 +13,7 @@ Sound Response is a hackathon demo of a [Confluent Streamhouse](https://www.conf
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** The operator is a fictional regional emergency operations center. Every facility, crew, shelter, sensor, and the earthquake scenario are simulated and labeled DRILL or SIMULATED. No real agency, hospital, school, or company is named, and nothing here sends a real notification or dispatches a real resource. Real USGS and NWS data is shown as the hazard feed only; do not use this project for actual emergency decisions.
 
-**Status: in progress.** Built and tested locally: the hazard feeds, the scripted drill, the Flink SQL for exposure, facility state and zone impact, the Lightning Tables, and the console. Not yet run end to end in Confluent Cloud; the streaming agents are not built yet.
+**Status: in progress.** Run end to end in Confluent Cloud: the hazard feeds, the scripted drill, the Flink SQL for exposure, facility state and zone impact, the Lightning Tables, and the console. The streaming agents are not built yet. [docs/runbook.md](./docs/runbook.md) walks through a full deploy, drill, verification and teardown.
 
 ## Prerequisites
 

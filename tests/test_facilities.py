@@ -45,14 +45,16 @@ def test_csv_shape():
     assert types["DEPOT"] == 4
 
 
-def test_first_quake_puts_14_facilities_high():
+def test_first_quake_gives_14_facilities_high_exposure():
+    # Exposure only. facility_state (sql/32) also makes a LOW exposure on a criticality-1 facility HIGH, so the
+    # console shows 23 HIGH at T+3, not 14 (docs/runbook.md, expected state per checkpoint).
     facilities = exposure_by_quake()["DRILL-QUAKE-1"]
     high = [f for f in facilities if f["exposure"]["DRILL-QUAKE-1"] == "HIGH"]
     assert len(high) == 14
     assert sum(f["type"] == "BRIDGE" for f in high) == 3  # the bridges that spike at T+3:00
 
 
-def test_second_quake_exposes_a_critical_clinic():
+def test_second_quake_gives_a_critical_clinic_high_exposure():
     facilities = exposure_by_quake()["DRILL-QUAKE-2"]
     high = [f for f in facilities if f["exposure"]["DRILL-QUAKE-2"] == "HIGH"]
     assert 3 <= len(high) <= 6

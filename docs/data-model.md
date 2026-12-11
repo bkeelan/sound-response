@@ -53,9 +53,9 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 | T+ | event |
 |---|---|
 | 0 | facilities, crews (20, all `AVAILABLE`), shelters (4) seeded; telemetry begins |
-| 3:00 | `QUAKE` M6.1, depth 25 km, epicenter ~12 km SW of Tacoma (`SIMULATED`) — ~14 facilities `HIGH` |
+| 3:00 | `QUAKE` M6.1, depth 25 km, epicenter ~12 km SW of Tacoma (`SIMULATED`) — 23 facilities `HIGH` (14 by `HIGH` exposure, 3 of them bridges, plus 9 criticality-1 facilities with `LOW` exposure), 37 `WATCH` |
 | 3:00–5:00 | bridge sensors within the HIGH radius spike (`accel_g` 0.25–0.6) |
-| 10:00 | `QUAKE` M5.4 ~8 km NE of Olympia — one `HIGH` clinic whose nearest crew is already assigned to a school |
+| 10:00 | `QUAKE` M5.4 ~8 km NE of Olympia — 5 facilities get `HIGH` exposure, among them criticality-1 clinic F-080, which was already `HIGH` from its `LOW` exposure to the first quake. So 4 newly `HIGH`: 27 `HIGH`, 38 `WATCH` in all |
 | 15:30 | shelter S-02 `available_spaces` reaches 0 (the 15 s inventory updates drain it; the test allows up to 16:00) |
 | 25:00 | optional `ROAD` closure on a crew's route (`SIMULATED` unless WSDOT shows a real one) |
 | 40:00 | expiry rows for both quakes; telemetry returns to baseline; all facilities `OK` |
