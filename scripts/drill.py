@@ -3,6 +3,9 @@
 Everything is precomputed from (seed, start) into a time-ordered event list, so the same list drives the live
 producer, the --dry-run JSONL files, and the golden fixture. Nothing real is touched: every hazard row is
 source=SIMULATED, is_drill=true, and the headline starts with "DRILL:".
+
+The one exception is --auto-accept on a live run: crew motion then comes from `CrewDriver`, which follows the
+streaming agent's dispatch cards while the drill streams (precomputed crew motion is the fallback).
 """
 
 import argparse
@@ -66,6 +69,10 @@ SPIKE_START_S, SPIKE_END_S = 180, 300
 S02_ZERO_AT_S = 930  # < 16:00, so "reaches 0 by 16:00" has margin
 CREW_SPEED_KPH = 80.0
 AUTO_ACCEPT_DELAY_S = 60
+# Wall seconds after a quake before a quake with no dispatch card gets the precomputed crew. A card lands about
+# 132-180 s after the quake (Lightning commit 60-90 s + agent 12-30 s + the Flink-side wait), so the grace must sit
+# above that or the fallback would move a crew no card names.
+FALLBACK_AFTER_WALL_S = 240
 
 SHELTER_CAPACITY = [120, 80, 150, 60]
 CREW_TYPES = ["STRUCTURAL", "UTILITY", "MEDICAL", "STRUCTURAL", "UTILITY"]  # 5 per depot, 20 crews
@@ -197,62 +204,343 @@ def hazard_row(spec: dict, start: datetime, kind: str, expired: bool) -> dict:
     )
 
 
-def _auto_accept(events: list, crews: list[dict], facilities: list[dict], start: datetime, seed: int, limit_s: int):
-    """Flip the nearest AVAILABLE crew to EN_ROUTE 60 s after each quake, then drive it to the facility.
+def _pick_response(crews: list[dict], facilities: list[dict], quake: dict) -> tuple[dict, dict] | None:
+    """The (crew, facility) the precomputed rule sends after `quake`: nearest type-matched AVAILABLE crew to the most
+    critical HIGH facility (nearest the epicenter first). Shared by the offline path and the live fallback so both
+    pick the same crew."""
+    targets = sorted(
+        high_facilities(facilities, quake),
+        key=lambda f: (f["criticality"], haversine_km(f["lat"], f["lon"], quake["lat"], quake["lon"])),
+    )
+    free = [c for c in crews if c["status"] == "AVAILABLE"]
+    if not targets or not free:
+        return None
+    target = targets[0]
+    wanted = {"CLINIC": "MEDICAL", "SUBSTATION": "UTILITY", "PUMP_STATION": "UTILITY"}.get(target["type"], "STRUCTURAL")
+    crew = min(
+        free, key=lambda c: (c["type"] != wanted, haversine_km(c["lat"], c["lon"], target["lat"], target["lon"]))
+    )
+    return crew, target
 
-    Stands in for the `decisions` consumer until it exists. Targets the most critical HIGH facility, nearest the
-    epicenter first.
+
+def _drive_step(crew: dict, target: dict, rng: random.Random, at: datetime) -> tuple[str, dict]:
+    """Move an EN_ROUTE crew one TICK_S toward `target`; returns the (topic, value) to publish.
+
+    Arrival flips the crew to ON_SITE and is published as a crews record; otherwise as telemetry. The rng is drawn
+    only for telemetry so the sequence matches however the steps are scheduled.
+    """
+    step_km = CREW_SPEED_KPH * TICK_S / 3600
+    remaining = haversine_km(crew["lat"], crew["lon"], target["lat"], target["lon"])
+    heading = _bearing(crew["lat"], crew["lon"], target["lat"], target["lon"])
+    if remaining <= step_km:
+        crew["lat"], crew["lon"], crew["status"] = target["lat"], target["lon"], "ON_SITE"
+        return "crews", crew_record(crew, at)
+    frac = step_km / remaining
+    crew["lat"] += (target["lat"] - crew["lat"]) * frac
+    crew["lon"] += (target["lon"] - crew["lon"]) * frac
+    return "crew_telemetry", dict(
+        ts=at,
+        lat=round(crew["lat"], 5),
+        lon=round(crew["lon"], 5),
+        speed_kph=round(CREW_SPEED_KPH + rng.uniform(-5, 5), 1),
+        heading=round(heading, 1),
+    )
+
+
+def _auto_accept(events: list, crews: list[dict], facilities: list[dict], start: datetime, seed: int, limit_s: int):
+    """Precomputed stand-in for the streaming agent: 60 s after each quake the nearest crew drives to the facility.
+
+    Used when no dispatch table can be read (dry-run, --local, table missing); a live run uses CrewDriver so crews
+    move only when the agent's dispatch card names them.
     """
     for quake in QUAKES:
-        targets = sorted(
-            high_facilities(facilities, quake),
-            key=lambda f: (f["criticality"], haversine_km(f["lat"], f["lon"], quake["lat"], quake["lon"])),
-        )
-        free = [c for c in crews if c["status"] == "AVAILABLE"]
-        if not targets or not free:
-            continue
-        target = targets[0]
-        wanted = {"CLINIC": "MEDICAL", "SUBSTATION": "UTILITY", "PUMP_STATION": "UTILITY"}.get(
-            target["type"], "STRUCTURAL"
-        )
-        crew = min(
-            free, key=lambda c: (c["type"] != wanted, haversine_km(c["lat"], c["lon"], target["lat"], target["lon"]))
-        )
+        picked = _pick_response(crews, facilities, quake)
         t = quake["at_s"] + AUTO_ACCEPT_DELAY_S
-        if t > limit_s:
+        if picked is None or t > limit_s:
             continue
+        crew, target = picked
         crew["status"], crew["assigned_facility_id"] = "EN_ROUTE", target["facility_id"]
         events.append(
             (start + timedelta(seconds=t), "crews", crew["crew_id"], crew_record(crew, start + timedelta(seconds=t)))
         )
         rng = _rng(seed, "crew-telemetry", crew["crew_id"])
-        step_km = CREW_SPEED_KPH * TICK_S / 3600
         while t + TICK_S <= limit_s:
             t += TICK_S
             at = start + timedelta(seconds=t)
-            remaining = haversine_km(crew["lat"], crew["lon"], target["lat"], target["lon"])
-            heading = _bearing(crew["lat"], crew["lon"], target["lat"], target["lon"])
-            if remaining <= step_km:
-                crew["lat"], crew["lon"], crew["status"] = target["lat"], target["lon"], "ON_SITE"
-                events.append((at, "crews", crew["crew_id"], crew_record(crew, at)))
+            topic, value = _drive_step(crew, target, rng, at)
+            events.append((at, topic, crew["crew_id"], value))
+            if topic == "crews":
                 break
-            frac = step_km / remaining
-            crew["lat"] += (target["lat"] - crew["lat"]) * frac
-            crew["lon"] += (target["lon"] - crew["lon"]) * frac
-            events.append(
-                (
-                    at,
-                    "crew_telemetry",
-                    crew["crew_id"],
-                    dict(
-                        ts=at,
-                        lat=round(crew["lat"], 5),
-                        lon=round(crew["lon"], 5),
-                        speed_kph=round(CREW_SPEED_KPH + rng.uniform(-5, 5), 1),
-                        heading=round(heading, 1),
-                    ),
-                )
+
+
+# ---------------------------------------------------------------------------------------------- dispatch-driven crews
+
+OPEN_STATUSES = ("OFFERED", "ACCEPTED")
+
+
+def _parse_ts(value) -> datetime | None:
+    """Lightning timestamps arrive as ISO-ish strings (naive means UTC); None when unreadable."""
+    if isinstance(value, datetime):
+        dt = value
+    elif isinstance(value, (int, float)):
+        dt = datetime.fromtimestamp(value / 1000 if value > 1e11 else value, timezone.utc)
+    elif isinstance(value, str):
+        try:
+            dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    else:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+class LightningDispatchSource:
+    """Reads the `dispatches` Lightning Table; one row per dispatch_id (newest version)."""
+
+    def __init__(self, backend):
+        self.backend = backend
+
+    def poll(self, now: datetime) -> list[dict]:
+        from scripts.lightning_client import dedupe_latest, select
+
+        rows = self.backend.query(select("dispatches", order_by=("recommended_at", "DESC")))
+        # The console reads the upsert key as `key`; accept a `dispatch_id` column too.
+        rows = [{**r, "dispatch_id": r.get("dispatch_id") or r.get("key")} for r in rows]
+        return dedupe_latest(rows, "dispatch_id", "recommended_at")
+
+
+def _live_dispatch_source() -> LightningDispatchSource | None:
+    """A source for this deployment's dispatches, or None to use the precomputed crews.
+
+    Probes once: the table may not exist until the agent has written a card. Never raises, so a missing credential
+    or Lightning hiccup cannot stop the drill from starting.
+    """
+    from scripts.lightning_client import CachedLightning, LightningClient
+
+    try:
+        from scripts import setup_rtce as rtce
+
+        creds_file = rtce._find_credentials_file()
+        creds = rtce._load_env_file(creds_file)
+        key, secret = creds.get(rtce._CRED_KEY, ""), creds.get(rtce._CRED_SECRET, "")
+        if not key or not secret:
+            raise RuntimeError(f"no {rtce._CRED_KEY} in credentials.env")
+        # core_infra reads terraform state only; _get_infra would input()-prompt and print ids when state is missing.
+        infra = rtce.core_infra(creds_file)
+        if infra is None:
+            raise RuntimeError("terraform/core state not found")
+        host = f"https://sql.{infra['region']}.aws.confluent.cloud"  # setup_rtce's MCP url is aws-only too
+        client = LightningClient(host, key, secret, infra["env_id"], infra["cluster_id"])
+        # ttl: a fast --speed steps many ticks per wall second; one read per few seconds is enough for cards that
+        # themselves land only after Flink's once-a-minute commit.
+        source = LightningDispatchSource(CachedLightning(client, ttl=5.0))
+        source.poll(datetime.now(timezone.utc))
+    except Exception as exc:  # any failure (credentials, network, missing table) means no agent to follow
+        logging.warning("DRILL: cannot read dispatches (%s); crews follow the precomputed 60 s rule.", exc)
+        return None
+    return source
+
+
+class CrewDriver:
+    """Moves crews in response to the agent's dispatch cards instead of a precomputed script.
+
+    Stepped once per TICK_S of drill time by `stream`, so motion follows the drill clock (seed + stream time only,
+    never wall time) except the fallback grace, which is wall time because agent and Lightning latency are wall time.
+    """
+
+    def __init__(self, source, crews, facilities, start, seed, wall=time.time, fallback_after_wall_s=None):
+        self.source, self.crews, self.start = source, {c["crew_id"]: c for c in crews}, start
+        self.facilities = {f["facility_id"]: f for f in facilities}
+        self.facility_list = facilities
+        self.rngs = {cid: _rng(seed, "crew-telemetry", cid) for cid in self.crews}
+        self.wall = wall
+        self.grace = FALLBACK_AFTER_WALL_S if fallback_after_wall_s is None else fallback_after_wall_s
+        self.t_s = -TICK_S  # last stepped tick; the next is 0
+        self.targets: dict[str, dict] = {}  # crew_id -> facility being driven to
+        self.cards: dict[str, str] = {}  # crew_id -> dispatch_id that sent it (absent for fallback sends)
+        self.quake_wall: dict[str, float] = {}  # event_id -> wall time the quake was published
+        self.fallen_back: set[str] = set()
+        self.fallback: dict[str, str] = {}  # crew_id -> event_id of a crew sent without a card
+        self.events_with_cards: set[str] = set()
+        self.last_rows: list[dict] = []
+        self.warned: set = set()
+
+    def _warn_once(self, key, message, *args) -> None:
+        if key not in self.warned:
+            self.warned.add(key)
+            logging.warning(message, *args)
+
+    def observe(self, topic: str, key: str) -> None:
+        if topic == "hazard_events" and key not in self.quake_wall:  # the later EXPIRED row shares the key
+            self.quake_wall[key] = self.wall()
+
+    def advance(self, at: datetime) -> list[tuple]:
+        """Events for every tick boundary up to `at`, in time order."""
+        events: list[tuple] = []
+        at_s = (at - self.start).total_seconds()
+        while self.t_s + TICK_S <= at_s:
+            self.t_s += TICK_S
+            events += self._step(self.t_s)
+        return events
+
+    def _cards(self, now: datetime) -> dict[str, dict]:
+        """dispatch_id -> latest valid card. Keeps the previous poll on error so a Lightning hiccup releases no crew."""
+        try:
+            rows = self.source.poll(now)
+        except Exception as exc:  # LightningError or anything a source raises: card data must never kill the drill
+            self._warn_once("poll", "DRILL: dispatch poll failed (%s); keeping the last cards.", exc)
+            rows = self.last_rows
+        self.last_rows = rows
+        cards = {}
+        for r in rows:
+            card_id = r.get("dispatch_id") if isinstance(r, dict) else None
+            try:
+                card = self._valid_card(r)
+            except Exception as exc:  # a malformed row is skipped, never fatal
+                self._warn_once(("bad", card_id), "DRILL: dispatch %s skipped (%s)", card_id, exc)
+                continue
+            if card:
+                cards[card["dispatch_id"]] = card
+        return cards
+
+    def _valid_card(self, r: dict) -> dict | None:
+        """The card with a parsed `_at`, None when filtered; raises on a shape that would break sorting later."""
+        card_id = r.get("dispatch_id")
+        if not isinstance(card_id, str):
+            raise ValueError("no dispatch_id")
+        for column, kind in (("status", str), ("event_id", str), ("facility_id", str), ("crew_id", str)):
+            if not isinstance(r.get(column), kind):
+                raise ValueError(f"{column} missing or not {kind.__name__}")
+        if not isinstance(r.get("option_n"), int) or isinstance(r.get("option_n"), bool):
+            raise ValueError("option_n missing or not an integer")
+        if not r.get("is_drill"):
+            return None
+        at = _parse_ts(r.get("recommended_at"))
+        # The raw value and run start are logged so a timezone mismatch (naive local time vs UTC) shows in the log.
+        if at is None:
+            self._warn_once(
+                ("ts", card_id),
+                "DRILL: dispatch %s dropped: unparseable recommended_at %r (run start %s)",
+                card_id,
+                r.get("recommended_at"),
+                self.start.isoformat(),
             )
+            return None
+        # event_ids are fixed (DRILL-QUAKE-1), so cards from an earlier run match; drop anything older than this
+        # run. Filtered here, not in SQL: Lightning's TIMESTAMP-vs-string comparison is unverified.
+        if at < self.start:
+            self._warn_once(
+                ("ts", card_id),
+                "DRILL: dispatch %s dropped: recommended_at %r is before run start %s",
+                card_id,
+                r.get("recommended_at"),
+                self.start.isoformat(),
+            )
+            return None
+        if r["crew_id"] not in self.crews or r["facility_id"] not in self.facilities:
+            self._warn_once(card_id, "DRILL: dispatch %s names an unknown crew or facility", card_id)
+            return None
+        return {**r, "_at": at}
+
+    def _current(self, cards: dict[str, dict]) -> dict[str, list[dict]]:
+        """facility_id -> open cards of that facility's newest event, preferred option first."""
+        newest: dict[str, dict] = {}
+        for c in cards.values():
+            f = c["facility_id"]
+            if c["status"] in OPEN_STATUSES and (f not in newest or c["_at"] > newest[f]["_at"]):
+                newest[f] = c
+        return {
+            f: sorted(
+                (
+                    c
+                    for c in cards.values()
+                    if c["facility_id"] == f and c["status"] in OPEN_STATUSES and c["event_id"] == top["event_id"]
+                ),
+                key=lambda c: (c["option_n"], -c["_at"].timestamp()),
+            )
+            for f, top in newest.items()
+        }
+
+    def _send(self, crew: dict, facility_id: str, card_id: str | None, t_s: int) -> tuple:
+        at = self.start + timedelta(seconds=t_s)
+        crew["status"], crew["assigned_facility_id"] = "EN_ROUTE", facility_id
+        self.targets[crew["crew_id"]] = self.facilities[facility_id]
+        if card_id:
+            self.cards[crew["crew_id"]] = card_id
+        return at, "crews", crew["crew_id"], crew_record(crew, at)
+
+    def _step(self, t_s: int) -> list[tuple]:
+        at = self.start + timedelta(seconds=t_s)
+        events: list[tuple] = []
+        cards = self._cards(at)
+        self.events_with_cards |= {c["event_id"] for c in cards.values()}
+        current = self._current(cards)
+        open_ids = {c["dispatch_id"] for group in current.values() for c in group}
+
+        # Release a crew whose card was superseded or is no longer the facility's current card, unless it has arrived.
+        for cid, card_id in list(self.cards.items()):
+            crew = self.crews[cid]
+            if crew["status"] == "EN_ROUTE" and card_id not in open_ids:
+                crew["status"], crew["assigned_facility_id"] = "AVAILABLE", None
+                del self.cards[cid], self.targets[cid]
+                events.append((at, "crews", cid, crew_record(crew, at)))
+
+        # Once the agent has cards for a quake, a fallback crew must be one a card names; otherwise two crews would
+        # head to one facility and one of them would be named by no card.
+        for cid, eid in list(self.fallback.items()):
+            crew = self.crews[cid]
+            if eid not in self.events_with_cards:
+                continue
+            del self.fallback[cid]
+            if crew["status"] != "EN_ROUTE":
+                continue  # already on site: leave it, it did the work
+            named = next(
+                (
+                    c
+                    for c in current.get(crew["assigned_facility_id"], [])
+                    if c["crew_id"] == cid and c["event_id"] == eid
+                ),
+                None,
+            )
+            if named:
+                self.cards[cid] = named["dispatch_id"]
+            else:
+                crew["status"], crew["assigned_facility_id"] = "AVAILABLE", None
+                del self.targets[cid]
+                events.append((at, "crews", cid, crew_record(crew, at)))
+
+        for cid, crew in self.crews.items():
+            if crew["status"] == "EN_ROUTE" and cid in self.targets:
+                topic, value = _drive_step(crew, self.targets[cid], self.rngs[cid], at)
+                events.append((at, topic, cid, value))
+
+        for facility_id, group in current.items():
+            if any(self.cards.get(c["crew_id"]) == c["dispatch_id"] for c in group):
+                continue
+            for card in group:
+                crew = self.crews[card["crew_id"]]
+                if crew["status"] == "AVAILABLE":
+                    events.append(self._send(crew, facility_id, card["dispatch_id"], t_s))
+                    break
+            else:
+                self._warn_once(("busy", facility_id), "DRILL: every crew named for %s is busy", facility_id)
+
+        # Fallback per quake: no card for that quake's event yet, so the agent is off or slow. Wall time because the
+        # agent and Lightning's once-a-minute commit are wall latency; a card for quake 1 says nothing about quake 2.
+        for quake in QUAKES:
+            eid = quake["event_id"]
+            if (
+                eid in self.quake_wall
+                and eid not in self.events_with_cards
+                and eid not in self.fallen_back
+                and self.wall() - self.quake_wall[eid] >= self.grace
+            ):
+                self.fallen_back.add(eid)
+                picked = _pick_response(list(self.crews.values()), self.facility_list, quake)
+                if picked:
+                    events.append(self._send(picked[0], picked[1]["facility_id"], None, t_s))
+                    self.fallback[picked[0]["crew_id"]] = eid
+        return events
 
 
 def seed_events(facilities: list[dict], start: datetime, seed: int) -> list[tuple]:
@@ -351,8 +639,8 @@ def state_dir(dry_run_dir: Path | None) -> Path:
     return get_project_root() / "tmp"
 
 
-def write_keys(directory: Path, events: list) -> None:
-    keys: dict[str, set] = {}
+def write_keys(directory: Path, events: list, extra: dict[str, list[str]] | None = None) -> None:
+    keys: dict[str, set] = {topic: set(values) for topic, values in (extra or {}).items()}
     for _, topic, key, _ in events:
         keys.setdefault(topic, set()).add(key)
     directory.mkdir(parents=True, exist_ok=True)
@@ -387,15 +675,23 @@ def _catch_up(events: list, start: datetime, elapsed_s: float) -> list:
     return sorted(latest.values(), key=lambda e: e[0]) + [e for e in events if e[0] > cutoff]
 
 
-def stream(sink, events: list, start: datetime, speed: float, wall_start: float, dry_run: bool) -> int:
+def stream(sink, events: list, start: datetime, speed: float, wall_start: float, dry_run: bool, driver=None) -> int:
+    """Publish events on the drill clock. A CrewDriver adds crew events between them, so crews react to dispatch
+    cards read while the drill runs; a resumed run restarts the driver from the seed positions."""
     sent = 0
     for at, topic, key, value in events:
         if not dry_run:
             wait = wall_start + (at - start).total_seconds() / speed - time.time()
             if wait > 0:
                 time.sleep(wait)
+        if driver is not None:
+            for _, d_topic, d_key, d_value in driver.advance(at):
+                sink.publish(d_topic, d_key, d_value)
+                sent += 1
         sink.publish(topic, key, value)
         sent += 1
+        if driver is not None:
+            driver.observe(topic, key)
     return sent
 
 
@@ -415,7 +711,12 @@ def parser() -> argparse.ArgumentParser:
     local_kafka.add_local_argument(p)
     p.add_argument("--duration-min", type=int, default=DEFAULT_DURATION_MIN)
     p.add_argument("--with-road", action="store_true", help="add the simulated road closure at T+25:00")
-    p.add_argument("--auto-accept", action="store_true", help="send the nearest crew EN_ROUTE 60 s after each quake")
+    p.add_argument(
+        "--auto-accept",
+        action="store_true",
+        help="send crews EN_ROUTE as the agent's dispatch cards name them (reads the dispatches table; falls back "
+        "to the nearest crew 60 s after each quake when the table cannot be read, in dry-run and with --local)",
+    )
     return p
 
 
@@ -462,20 +763,30 @@ def main(argv: list[str] | None = None) -> int:
             elapsed = (time.time() - wall_start) * speed
 
         facilities = load_facilities()
+        # A dispatch source exists only on a live cloud run; everywhere else the precomputed rule stands in.
+        live = args.auto_accept and not (dry_dir or args.seed_only or local_kafka.enabled(args.local))
+        source = _live_dispatch_source() if live else None
+        crews = build_crews(facilities, seed)
+        driver = CrewDriver(source, crews, facilities, start, seed) if source else None
         if args.seed_only:
             events = seed_events(facilities, start, seed)
         else:
-            events = build_events(start, seed, args.duration_min, args.with_road, args.auto_accept, facilities)
-        write_keys(directory, events)
+            events = build_events(
+                start, seed, args.duration_min, args.with_road, args.auto_accept and driver is None, facilities
+            )
+        extra = {"crew_telemetry": [c["crew_id"] for c in crews]} if driver else None  # --reset must reach them
+        write_keys(directory, events, extra)
         if args.resume:
             events = _catch_up(events, start, elapsed)
+            if driver:  # start at the resumed clock; stepping from T0 would burst crew records stamped in the past
+                driver.t_s = int(elapsed // TICK_S) * TICK_S
         elif not args.seed_only:
             directory.mkdir(parents=True, exist_ok=True)
             marker.write_text(
                 json.dumps(dict(start=start.isoformat(), wall_start=wall_start, speed=speed, seed=seed)),
                 encoding="utf-8",
             )
-        sent = stream(sink, events, start, speed, wall_start, dry_dir is not None or args.seed_only)
+        sent = stream(sink, events, start, speed, wall_start, dry_dir is not None or args.seed_only, driver)
         sink.flush()
         print(f"DRILL: published {sent} records ({'seed only' if args.seed_only else f'{args.duration_min} min'}).")
         return 0

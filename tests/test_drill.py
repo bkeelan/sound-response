@@ -163,3 +163,349 @@ def test_resume_collapses_what_is_already_due():
     due = [e for e in resumed if e[0] <= START + timedelta(seconds=300)]
     assert len({(e[1], e[2]) for e in due}) == len(due)
     assert len(resumed) < len(events)
+
+
+# ---------------------------------------------------------------------------------------------- dispatch-driven crews
+
+from scripts.lightning_client import LightningError, TableNotFound  # noqa: E402
+from scripts.producer import JsonlSink  # noqa: E402
+
+FACILITIES = drill.load_facilities()
+TARGET = drill.high_facilities(FACILITIES, drill.QUAKES[0])[0]
+NEAREST = sorted(
+    drill.build_crews(FACILITIES, 42),
+    key=lambda c: drill.haversine_km(c["lat"], c["lon"], TARGET["lat"], TARGET["lon"]),
+)
+
+
+def card(dispatch_id, crew_id, option_n=1, status="OFFERED", at_s=270, superseded_by=None, facility=TARGET):
+    return dict(
+        dispatch_id=dispatch_id,
+        facility_id=facility["facility_id"],
+        event_id="DRILL-QUAKE-1",
+        option_n=option_n,
+        crew_id=crew_id,
+        status=status,
+        is_drill=True,
+        source="SIMULATED",
+        recommended_at=START + timedelta(seconds=at_s),
+        superseded_by=superseded_by,
+    )
+
+
+class FakeSource:
+    """versions: (visible_at_s, row); poll shows every version visible by drill time `now`, as Lightning may."""
+
+    def __init__(self, versions, fail_once=False):
+        self.versions, self.fail_once = versions, fail_once
+
+    def poll(self, now):
+        if self.fail_once:
+            self.fail_once = False
+            raise LightningError("boom")
+        t = (now - START).total_seconds()
+        latest = {}
+        for visible, row in self.versions:  # later versions of a dispatch_id replace earlier ones
+            if visible <= t:
+                latest[row["dispatch_id"]] = row
+        return list(latest.values())
+
+
+def drive(tmp_path, source, wall=None, minutes=40, wall_scale=1):
+    crews = drill.build_crews(FACILITIES, 42)
+    driver = drill.CrewDriver(source, crews, FACILITIES, START, 42, wall=wall or (lambda: 0.0))
+    if wall is None:
+        driver.wall = lambda: driver.t_s * wall_scale  # scale 1 is --speed 1
+    events = drill.build_events(START, 42, minutes, facilities=FACILITIES)
+    sink = JsonlSink(tmp_path / "live")  # validates every value against the Avro schemas
+    drill.stream(sink, events, START, 1.0, 0.0, True, driver)
+    sink.close()
+    return tmp_path / "live"
+
+
+def moves(out, crew_id):
+    crew = [(seconds(r["value"]["as_of"]), r["value"]) for r in rows(out, "crews") if r["key"] == crew_id]
+    telemetry = rows(out, "crew_telemetry") if (out / "crew_telemetry.jsonl").exists() else []
+    tele = [seconds(r["value"]["ts"]) for r in telemetry if r["key"] == crew_id]
+    return crew[1:], tele  # drop the T0 seed record
+
+
+def test_crews_wait_for_a_card_then_go(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    out = drive(tmp_path, FakeSource([(270, card("A", x))]), wall=lambda: 0.0)
+    crew, tele = moves(out, x)
+    assert crew[0][0] >= 270 and crew[0][1]["status"] == "EN_ROUTE"
+    assert crew[0][1]["assigned_facility_id"] == TARGET["facility_id"]
+    assert tele and min(tele) > crew[0][0]
+    assert crew[-1][1]["status"] == "ON_SITE"
+    others = {r["key"] for r in rows(out, "crews")[20:]} | {r["key"] for r in rows(out, "crew_telemetry")}
+    assert others == {x}
+
+
+def test_busy_first_option_falls_to_second(tmp_path):
+    x, y = NEAREST[0]["crew_id"], NEAREST[1]["crew_id"]
+    other = next(f for f in drill.high_facilities(FACILITIES, drill.QUAKES[0]) if f is not TARGET)
+    versions = [
+        (270, card("B", x, facility=other)),
+        (280, card("A1", x, 1, at_s=280)),
+        (280, card("A2", y, 2, at_s=280)),
+    ]
+    out = drive(tmp_path, FakeSource(versions), wall=lambda: 0.0)
+    assert moves(out, x)[0][0][1]["assigned_facility_id"] == other["facility_id"]
+    assert moves(out, y)[0][0][1]["assigned_facility_id"] == TARGET["facility_id"]
+
+
+def test_superseded_card_releases_crew_and_follows_the_new_one(tmp_path):
+    x, y = NEAREST[0]["crew_id"], NEAREST[1]["crew_id"]
+    versions = [
+        (270, card("A", x)),
+        (360, card("A", x, status="SUPERSEDED", superseded_by="B")),
+        (360, card("B", y, at_s=360)),
+    ]
+    out = drive(tmp_path, FakeSource(versions), wall=lambda: 0.0)
+    xs, x_tele = moves(out, x)
+    assert [(t, v["status"]) for t, v in xs] == [(270, "EN_ROUTE"), (360, "AVAILABLE")]
+    assert max(x_tele) < 360
+    ys, _ = moves(out, y)
+    assert (ys[0][0], ys[0][1]["status"]) == (360, "EN_ROUTE")
+
+
+def test_stale_card_from_an_earlier_run_is_ignored(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    out = drive(tmp_path, FakeSource([(0, card("OLD", x, at_s=-3600))]), wall=lambda: 0.0)
+    assert moves(out, x) == ([], [])
+
+
+def test_fallback_after_the_wall_clock_grace_matches_the_precomputed_pick(tmp_path):
+    out = drive(tmp_path, FakeSource([]))
+    en_route = [
+        (seconds(r["value"]["as_of"]), r["key"]) for r in rows(out, "crews") if r["value"]["status"] == "EN_ROUTE"
+    ]
+    offline = run(tmp_path, "--auto-accept")
+    expected = [r["key"] for r in rows(offline, "crews") if r["value"]["status"] == "EN_ROUTE"]
+    assert [t for t, _ in en_route] == [420, 840]  # quake + 240 s wall (speed 1), on the next tick
+    assert [k for _, k in en_route] == expected
+
+
+def test_no_fallback_inside_the_grace(tmp_path):
+    out = drive(tmp_path, FakeSource([]), wall=lambda: 0.0)  # wall time never advances
+    assert not [r for r in rows(out, "crews") if r["value"]["status"] != "AVAILABLE"]
+
+
+def test_a_failed_poll_does_not_stop_the_drill_or_release_crews(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    out = drive(tmp_path, FakeSource([(270, card("A", x))], fail_once=True), wall=lambda: 0.0)
+    assert moves(out, x)[0][-1][1]["status"] == "ON_SITE"
+
+
+def test_failed_probe_means_no_dispatch_source(monkeypatch):
+    from scripts import lightning_client, setup_rtce
+
+    monkeypatch.setattr(setup_rtce, "_find_credentials_file", lambda: Path("credentials.env"))
+    monkeypatch.setattr(
+        setup_rtce, "_load_env_file", lambda p: {setup_rtce._CRED_KEY: "k", setup_rtce._CRED_SECRET: "s"}
+    )
+    monkeypatch.setattr(setup_rtce, "core_infra", lambda p: dict(region="r", env_id="e", cluster_id="c"))
+
+    def missing(self, sql, max_rows=200):
+        raise TableNotFound("no dispatches")
+
+    monkeypatch.setattr(lightning_client.LightningClient, "query", missing)
+    assert drill._live_dispatch_source() is None
+
+
+def test_missing_credentials_mean_no_dispatch_source(monkeypatch):
+    from scripts import setup_rtce
+
+    def no_file():
+        raise FileNotFoundError("credentials.env")
+
+    monkeypatch.setattr(setup_rtce, "_find_credentials_file", no_file)
+    assert drill._live_dispatch_source() is None
+
+
+# ---------------------------------------------------------------------------------------------- hardening
+
+
+def test_malformed_cards_are_skipped_with_a_warning_and_the_drill_streams_on(tmp_path, caplog):
+    x = NEAREST[0]["crew_id"]
+    bad = [
+        {**card("NULL-OPT", NEAREST[1]["crew_id"]), "option_n": None},
+        {k: v for k, v in card("NO-STATUS", NEAREST[2]["crew_id"]).items() if k != "status"},
+        {k: v for k, v in card("NO-EVENT", NEAREST[3]["crew_id"]).items() if k != "event_id"},
+    ]
+    versions = [(270, r) for r in bad] + [(270, card("GOOD", x))]
+    with caplog.at_level("WARNING"):
+        out = drive(tmp_path, FakeSource(versions), wall=lambda: 0.0)
+    assert moves(out, x)[0][-1][1]["status"] == "ON_SITE"
+    started = {r["key"] for r in rows(out, "crews")[20:]}
+    assert started == {x}
+    for dispatch_id in ("NULL-OPT", "NO-STATUS", "NO-EVENT"):
+        assert sum(dispatch_id in m for m in caplog.messages) == 1  # once per dispatch_id, not once per tick
+
+
+def test_poll_raising_an_unexpected_error_keeps_the_drill_going(tmp_path, caplog):
+    class Exploding(FakeSource):
+        def poll(self, now):
+            if (now - START).total_seconds() == 100:
+                raise KeyError("surprise")
+            return super().poll(now)
+
+    x = NEAREST[0]["crew_id"]
+    with caplog.at_level("WARNING"):
+        out = drive(tmp_path, Exploding([(270, card("A", x))]), wall=lambda: 0.0)
+    assert moves(out, x)[0][-1][1]["status"] == "ON_SITE"
+    assert any("poll failed" in m for m in caplog.messages)
+
+
+def test_dropped_timestamps_are_logged_with_raw_value_and_run_start(tmp_path, caplog):
+    x = NEAREST[0]["crew_id"]
+    versions = [
+        (0, card("OLD", x, at_s=-3600)),
+        (0, {**card("JUNK", x), "recommended_at": "not-a-time"}),
+    ]
+    with caplog.at_level("WARNING"):
+        drive(tmp_path, FakeSource(versions), wall=lambda: 0.0, minutes=2)
+    old = [m for m in caplog.messages if "OLD" in m]
+    junk = [m for m in caplog.messages if "JUNK" in m]
+    assert len(old) == 1 and len(junk) == 1
+    assert START.isoformat() in old[0] and "17, 0" in old[0]
+    assert "not-a-time" in junk[0] and START.isoformat() in junk[0]
+
+
+def test_driver_set_to_a_resumed_tick_emits_nothing_earlier(tmp_path):
+    # Direct driver test: main()'s --resume needs a prior drill.start marker and a wall-clock offset.
+    x = NEAREST[0]["crew_id"]
+    driver = drill.CrewDriver(
+        FakeSource([(0, card("A", x, at_s=10))]), drill.build_crews(FACILITIES, 42), FACILITIES, START, 42
+    )
+    driver.t_s = 300
+    events = driver.advance(START + timedelta(seconds=330))
+    assert events and min(e[0] for e in events) >= START + timedelta(seconds=305)
+
+
+class CollectingSink:
+    def __init__(self):
+        self.published = []
+
+    def publish(self, topic, key, value):
+        self.published.append((topic, key, value))
+
+    def flush(self):
+        pass
+
+    def close(self):
+        pass
+
+
+@pytest.fixture
+def live_main(tmp_path, monkeypatch):
+    """main() as a cloud run: Kafka, credentials, state dir and sleeping are all faked."""
+    import scripts.producer
+    import scripts.terraform
+
+    sink = CollectingSink()
+    monkeypatch.setattr(scripts.producer, "KafkaSink", lambda creds: sink)
+    monkeypatch.setattr(drill.local_kafka, "resolve_credentials", lambda local=False: {})
+    monkeypatch.delenv(drill.local_kafka.ENV_VAR, raising=False)
+    monkeypatch.setattr(scripts.terraform, "get_project_root", lambda: tmp_path)
+    monkeypatch.setattr(drill.time, "sleep", lambda s: None)
+    return sink
+
+
+LIVE_ARGS = ["--drill", "--auto-accept", "--duration-min", "12", "--speed", "1000000", "--seed", "42", "--now", NOW]
+
+
+def en_route(sink):
+    return [(k, v) for t, k, v in sink.published if t == "crews" and v and v["status"] == "EN_ROUTE"]
+
+
+def test_live_main_moves_crews_only_per_the_card(live_main, monkeypatch):
+    x = NEAREST[0]["crew_id"]
+    monkeypatch.setattr(drill, "_live_dispatch_source", lambda: FakeSource([(270, card("A", x))]))
+    assert drill.main(LIVE_ARGS) == 0
+    sent = en_route(live_main)
+    assert {k for k, _ in sent} == {x}
+    assert [seconds(v["as_of"].isoformat()) for _, v in sent] == [270]  # none at the precomputed 240 / 660
+
+
+def test_live_main_without_a_source_uses_the_precomputed_rule(live_main, monkeypatch):
+    monkeypatch.setattr(drill, "_live_dispatch_source", lambda: None)
+    assert drill.main(LIVE_ARGS) == 0
+    assert [seconds(v["as_of"].isoformat()) for _, v in en_route(live_main)] == [240, 660]
+
+
+def last_by_crew(out):
+    latest = {}
+    for r in rows(out, "crews")[20:]:
+        latest[r["key"]] = r["value"]
+    return latest
+
+
+def fallback_pick():
+    crews = drill.build_crews(FACILITIES, 42)
+    crew, target = drill._pick_response(crews, FACILITIES, drill.QUAKES[0])
+    other = next(
+        c
+        for c in sorted(crews, key=lambda c: drill.haversine_km(c["lat"], c["lon"], target["lat"], target["lon"]))
+        if c is not crew
+    )
+    return crew["crew_id"], other["crew_id"], target
+
+
+def test_late_card_for_another_crew_releases_the_fallback_crew(tmp_path):
+    fb, other, target = fallback_pick()
+    # Wall runs 10x drill time, so the 240 s grace passes (tick 205) before the card appears at 215 s, while the
+    # fallback crew is still driving.
+    out = drive(tmp_path, FakeSource([(215, card("A", other, facility=target, at_s=215))]), minutes=8, wall_scale=10)
+    latest = last_by_crew(out)
+    assigned = [c for c, v in latest.items() if v["assigned_facility_id"] == target["facility_id"]]
+    assert assigned == [other]
+    assert latest[fb]["status"] == "AVAILABLE"
+    fb_records = [v["status"] for r in rows(out, "crews")[20:] if r["key"] == fb for v in [r["value"]]]
+    assert fb_records[0] == "EN_ROUTE"
+
+
+def test_late_card_naming_the_fallback_crew_adopts_it(tmp_path):
+    fb, _, target = fallback_pick()
+    out = drive(tmp_path, FakeSource([(215, card("A", fb, facility=target, at_s=215))]), minutes=8, wall_scale=10)
+    statuses = [r["value"]["status"] for r in rows(out, "crews")[20:] if r["key"] == fb]
+    assert "AVAILABLE" not in statuses and statuses[0] == "EN_ROUTE"
+    assert {k for k, v in last_by_crew(out).items() if v["assigned_facility_id"] == target["facility_id"]} == {fb}
+
+
+def test_an_arrived_fallback_crew_is_not_released_by_a_late_card(tmp_path):
+    fb, other, target = fallback_pick()
+    out = drive(tmp_path, FakeSource([(290, card("A", other, facility=target, at_s=290))]), minutes=8, wall_scale=10)
+    assert last_by_crew(out)[fb]["status"] == "ON_SITE"  # it reached the site at 230 s, before the card
+
+
+def test_a_card_for_quake_one_does_not_stop_quake_twos_fallback(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    out = drive(tmp_path, FakeSource([(270, card("A", x))]), minutes=15)
+    sent = [
+        (seconds(r["value"]["as_of"]), r["key"]) for r in rows(out, "crews")[20:] if r["value"]["status"] == "EN_ROUTE"
+    ]
+    assert [k for t, k in sent if t < 600] == [x]
+    assert [t for t, k in sent if t >= 600] == [840]
+
+
+def test_a_non_drill_card_is_ignored(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    out = drive(tmp_path, FakeSource([(0, {**card("REAL", x), "is_drill": False})]), wall=lambda: 0.0, minutes=8)
+    assert moves(out, x) == ([], [])
+
+
+def test_unreadable_infra_means_no_source_and_never_prompts(monkeypatch):
+    from scripts import setup_rtce
+
+    def no_input(*a, **k):
+        raise AssertionError("input() must not be called")
+
+    monkeypatch.setattr("builtins.input", no_input)
+    monkeypatch.setattr(setup_rtce, "_find_credentials_file", lambda: Path("credentials.env"))
+    monkeypatch.setattr(
+        setup_rtce, "_load_env_file", lambda p: {setup_rtce._CRED_KEY: "k", setup_rtce._CRED_SECRET: "s"}
+    )
+    monkeypatch.setattr(setup_rtce, "core_infra", lambda p: None)
+    assert drill._live_dispatch_source() is None
