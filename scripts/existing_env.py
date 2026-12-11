@@ -164,3 +164,47 @@ def preflight(env_id: str) -> str:
             "or run `confluent login` again."
         )
     return user_id
+
+
+def list_environments() -> list[dict] | None:
+    """The signed-in account's environments as dicts with `id` and `name`, or None when the CLI can't list them."""
+    rows = _cli_json("environment", "list")
+    if not isinstance(rows, list):
+        return None
+    return [r for r in rows if isinstance(r, dict) and r.get("id")]
+
+
+def find_sound_response_env(creds: dict, default_prefix: str) -> dict | None:
+    """The first environment in the account that looks like a Sound Response deployment, or None.
+
+    Assumption: core names the environment "<NAME>-ENV" (terraform/core/main.tf `display_name`), where NAME is
+    TF_VAR_environment_name, else TF_VAR_deployment_name, else the resource prefix plus a random suffix. So a
+    case-insensitive "<base>...-env" match on any of those bases (the default prefix always included) finds it.
+    """
+    bases = {default_prefix}
+    for key in ("TF_VAR_environment_name", "TF_VAR_deployment_name", "TF_VAR_resource_prefix"):
+        if _clean(creds.get(key)):
+            bases.add(_clean(creds.get(key)))
+    for env in list_environments() or []:
+        name = str(env.get("name") or "").casefold()
+        if name.endswith("-env") and any(name.startswith(b.casefold()) for b in bases):
+            return env
+    return None
+
+
+def check_no_second_environment(creds: dict, default_prefix: str, *, env_id: str, has_state: bool, allow: bool) -> None:
+    """Exit when this deploy would create an environment but the account already has a Sound Response one.
+
+    Credit is the budget, and a second environment doubles the cluster bill. Not a creation (and so not checked):
+    --environment/a saved existing ID, or an update of this checkout's own Terraform state (has_state).
+    """
+    if env_id or has_state or allow:
+        return
+    found = find_sound_response_env(creds, default_prefix)
+    if found:
+        sys.exit(
+            f"This account already has a Sound Response environment: {found.get('name')} ({found.get('id')}). "
+            "Deploying here would create a second one and bill a second cluster. Either:\n"
+            f"  - deploy into it: `uv run deploy --environment {found.get('id')}`\n"
+            "  - or create another anyway: `uv run deploy --allow-second-environment`"
+        )

@@ -132,6 +132,18 @@ docker compose down -v     # stop and delete the broker's data
 
 The same commands work in Windows PowerShell. Add `--local` (or set `SOUND_RESPONSE_LOCAL=1`) to `uv run drill`, `uv run hazard-ingest` or `uv run console --fake DIR` to produce to the local broker. `uv run local-smoke` exits non-zero if a topic is empty or a record does not deserialize. Flink, Lightning Tables and the agents cannot run locally, and the local broker is never part of the demo data path. Locally the producers register their inline schemas; in the cloud the Flink tables own them, so a schema or key mismatch against the Flink DDL still only shows up on Confluent Cloud.
 
+## Cost: running / paused / down
+
+The whole budget is a signup credit, so know what is billing. Prices are on the Confluent console price list; none are quoted here.
+
+| State | What is billed |
+| --- | --- |
+| Running | Flink statements and the compute pool (per CFU-hour while statements run; the pool is capped at 10 CFU), plus the Kafka cluster. |
+| Paused (statements stopped, e.g. `uv run stop`) | The Kafka cluster still bills; Flink statement compute does not. |
+| Down (`uv run destroy`) | Nothing. |
+
+`uv run deploy` prints this reminder before Terraform runs. It also refuses to create a second Sound Response environment in an account that already has one; pass `--environment env-xxxxx` to deploy into the existing one, or `--allow-second-environment` to create another on purpose. Re-running deploy from the checkout that made the environment is an update and is never refused.
+
 ## Clean up
 
 Tear everything down. Enter `y` to confirm:

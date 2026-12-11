@@ -16,6 +16,7 @@ SOUND-RESPONSE-ENV and SOUND-RESPONSE-CLUSTER.
 Usage:
   uv run deploy               # interactive; the only command a person needs
   uv run deploy --environment env-xxxxx   # deploy into an existing environment
+  uv run deploy --allow-second-environment   # create a new one although a Sound Response one exists
   uv run deploy --automated   # bots: non-interactive from credentials.env, registers Claude Code
   uv run deploy --testing     # bots: non-interactive from credentials.env, no MCP registration
   uv run destroy --testing    # the matching teardown with no prompts; keeps credentials.env
@@ -199,6 +200,22 @@ def _existing_environment(args, creds_file, creds: dict, *, interactive: bool, s
     return env_id
 
 
+COST_REMINDER = (
+    "Cost reminder: Flink compute is billed per CFU-hour while statements run, and the compute pool is capped "
+    "at max_cfu 10. See the Confluent console price list. Run `uv run destroy` (or `uv run stop`) when you "
+    "are not working."
+)
+
+
+def _guard_second_environment(args, creds: dict, env_id: str, root) -> None:
+    """Refuse to create a second Sound Response environment; print the cost reminder before Terraform."""
+    state = root / "terraform" / "core" / "terraform.tfstate"
+    existing_env.check_no_second_environment(
+        creds, DEFAULT_PREFIX, env_id=env_id, has_state=_has_resources(state), allow=args.allow_second_environment
+    )
+    print(f"\n{COST_REMINDER}")
+
+
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=f"Deploy {LAB_NAME}")
     parser.add_argument(
@@ -215,6 +232,11 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--environment",
         metavar="ENV_ID",
         help="Deploy into this existing environment (saved for later runs)",
+    )
+    parser.add_argument(
+        "--allow-second-environment",
+        action="store_true",
+        help="Create a new environment even though this account already has a Sound Response one",
     )
     args = parser.parse_args(argv)
     if args.automated and args.testing:
@@ -255,7 +277,8 @@ def main():
         prefix = creds.get("TF_VAR_resource_prefix", "") or ""
         _flush_pending_writes(creds_file)
         ensure_confluent_login(creds)
-        _existing_environment(args, creds_file, creds, interactive=False)
+        env_id = _existing_environment(args, creds_file, creds, interactive=False)
+        _guard_second_environment(args, creds, env_id, root)
         print(f"✓ Credentials loaded. Region: {region}. Deploying: {', '.join(TARGETS)}\n")
         write_tfvars_for_deployment(root, region, creds, resource_prefix=prefix)
         for key, value in creds.items():
@@ -274,6 +297,7 @@ def main():
     org = existing_env.signed_in_org_id()
     _check_deploying_account(creds_file, creds, email, org)
     env_id = _existing_environment(args, creds_file, creds, interactive=True, save=False)
+    _guard_second_environment(args, creds, env_id, root)
 
     # No prompt: us-east-1 unless the user set TF_VAR_cloud_region in credentials.env.
     region = creds.get("TF_VAR_cloud_region") or DEFAULT_REGION
