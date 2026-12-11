@@ -118,3 +118,109 @@ def test_lightning_newest_first_matches_terraform_outputs():
     main = (ROOT / "terraform" / "sound-response" / "main.tf").read_text(encoding="utf-8")
     for topic in ("facility_state", "zone_impact"):
         assert re.search(rf"^\s+{topic}\s+= \"", main, re.M), topic
+
+
+# --- DRILL invariant over every statement -----------------------------------------------------------------
+# docs/data-model.md scopes the invariant to hazard_events and every derived table; it exempts no source
+# topic by name, so these exemptions are inferred from its Source topics table and listed one by one:
+# a new table must carry both columns or be added here with a reason.
+EXEMPT_COLUMNS = {
+    # "The real feeds write only hazard_raw": a verbatim payload; is_drill is decided at normalization (30).
+    "hazard_raw": ({"is_drill"}, "verbatim real-feed payload, is_drill is derived in hazard_events"),
+    # The data model lists decisions with is_drill only; the console echoes it from the dispatch.
+    "decisions": ({"source"}, "operator decision, listed in the data model with is_drill only"),
+    # Simulated world state, not events: the data model gives them neither column.
+    **{
+        t: ({"source", "is_drill"}, "simulated world state, not an event stream")
+        for t in ("facilities", "crews", "crew_telemetry", "shelter_inventory", "structure_telemetry")
+    },
+}
+ANY_CREATE = re.compile(r"CREATE\s+(?:OR\s+ALTER\s+)?(?:MATERIALIZED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)", re.I)  # noqa: E501
+ANY_INSERT = re.compile(r"^INSERT\s+INTO\s+`?(\w+)`?", re.I | re.M)
+UNION_ALL = re.compile(r"\bUNION\s+ALL\b", re.I)
+
+
+def _code(text: str) -> str:
+    return re.sub(r"--[^\n]*", "", text)  # comments hold apostrophes and parens that would confuse the masker
+
+
+def _mask_nested(text: str) -> str:
+    """Same length as text, with everything inside parentheses and string literals blanked, so a keyword
+    still visible in it is a top-level one."""
+    out, depth, quote = [], 0, False
+    for ch in text:
+        if ch == "'":
+            quote = not quote
+            out.append(" ")
+        elif quote:
+            out.append(" ")
+        else:
+            opened = depth > 0
+            depth += (ch == "(") - (ch == ")")
+            out.append(ch if not (opened or depth) or ch == "\n" else " ")
+    return "".join(out)
+
+
+def _branches(stmt: str) -> list[str]:
+    """Split on top-level UNION ALL (CTE bodies and subqueries are parenthesised, so they never split)."""
+    cuts = [(m.start(), m.end()) for m in UNION_ALL.finditer(_mask_nested(stmt))]
+    bounds = [0, *[x for cut in cuts for x in cut], len(stmt)]
+    return [stmt[a:b] for a, b in zip(bounds[::2], bounds[1::2], strict=True)]
+
+
+def _output_columns(branch: str) -> set[str]:
+    """Output names of a branch's top-level select list: the last identifier of each item (alias or column)."""
+    masked = _mask_nested(branch)
+    start = [m.end() for m in re.finditer(r"\bSELECT\b", masked, re.I)][-1]
+    end = start + re.search(r"\bFROM\b", masked[start:], re.I).start()
+    names = set()
+    for item in masked[start:end].split(","):
+        words = re.findall(r"[\w`]+", item)
+        if words:
+            names.add(words[-1].strip("`").lower())
+    return names
+
+
+def _inserts() -> list[tuple[str, str, str]]:
+    found = []
+    for path in sorted(SQL_DIR.glob("*.sql")):
+        for stmt in _code(path.read_text(encoding="utf-8")).split(";"):
+            if m := ANY_INSERT.search(stmt):
+                found.append((path.name, m.group(1), stmt))
+    return found
+
+
+def test_every_create_statement_is_parsed():
+    # _tables() feeds the column checks; a CREATE its regexes miss would silently escape them.
+    declared = {n for p in SQL_DIR.glob("*.sql") for n in ANY_CREATE.findall(_code(p.read_text(encoding="utf-8")))}
+    assert declared == set(_tables())
+
+
+def test_every_created_table_carries_source_and_is_drill_unless_exempt():
+    for name, (columns, _) in _tables().items():
+        exempt = EXEMPT_COLUMNS.get(name, (set(), ""))[0]
+        for column in ("source", "is_drill"):
+            assert column in exempt or _has_column(columns, column), f"{name} lacks {column}"
+
+
+def test_exemptions_name_real_tables_and_are_not_stale():
+    tables = _tables()
+    for name, (exempt, reason) in EXEMPT_COLUMNS.items():
+        assert name in tables and reason, name
+        for column in exempt:
+            assert not _has_column(tables[name][0], column), f"{name} now has {column}; drop the exemption"
+
+
+def test_every_insert_target_carries_both_columns_in_ddl_and_in_every_select_branch():
+    inserts = _inserts()
+    assert inserts, "no INSERT found; the parser or the SQL moved"
+    for filename, target, stmt in inserts:
+        assert target not in EXEMPT_COLUMNS, f"{filename}: INSERT into exempt table {target}"
+        # The target DDL alone is not sound: an INSERT without a column list is positional, so a UNION
+        # branch that drops is_drill still compiles whenever the types line up. Each branch of the final
+        # query must also name both columns in its own select list.
+        columns = _tables()[target][0]
+        for column in ("source", "is_drill"):
+            assert _has_column(columns, column), f"{filename}: {target} DDL lacks {column}"
+            for i, branch in enumerate(_branches(stmt)):
+                assert column in _output_columns(branch), f"{filename}: {target} branch {i} lacks {column}"

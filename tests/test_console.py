@@ -104,3 +104,32 @@ def test_post_decision_appends_row_with_is_drill(client, drill_dir):
 def test_post_decision_rejects_unknown_action(client):
     body = {"action": "MAYBE", "crew_id": "c", "facility_id": "f", "dispatch_id": "d", "is_drill": False}
     assert client.post("/api/decisions", json=body).status_code == 422
+
+
+def _write_rows(out, table, rows):
+    lines = "".join(json.dumps({"key": k, "value": v}) + "\n" for k, v in rows)
+    (out / f"{table}.jsonl").write_text(lines, encoding="utf-8")
+
+
+def _flagged_client(tmp_path, *, drill_hazard):
+    at = "2026-01-15T18:03:00.000Z"
+    hazard = {"kind": "QUAKE", "severity": "Severe", "lat": 47.2, "lon": -122.4, "occurred_at": at}
+    source = "SIMULATED" if drill_hazard else "USGS"
+    _write_rows(tmp_path, "hazard_events", [("H-1", {**hazard, "source": source, "is_drill": drill_hazard})])
+    state = {"name": "n", "type": "DEPOT", "risk": "HIGH", "source": "SIMULATED", "is_drill": True, "since": at}
+    _write_rows(tmp_path, "facility_state", [("F-1", state), ("F-2", {**state, "source": "USGS", "is_drill": False})])
+    return TestClient(create_app(CachedLightning(FakeLightning(tmp_path), ttl=0), FakeSink(tmp_path)))
+
+
+def test_drill_flag_is_set_for_drill_rows_and_clear_for_real_ones(tmp_path):
+    c = _flagged_client(tmp_path, drill_hazard=True)
+    assert c.get("/api/drill").json() == {"active": True}  # drives the DRILL banner
+    assert [h["is_drill"] for h in c.get("/api/hazards").json()] == [True]
+    # The per-row DRILL chip reads is_drill straight from these rows.
+    assert {r["facility_id"]: r["is_drill"] for r in c.get("/api/state").json()} == {"F-1": True, "F-2": False}
+
+
+def test_no_drill_banner_for_real_only_hazards(tmp_path):
+    c = _flagged_client(tmp_path, drill_hazard=False)
+    assert c.get("/api/drill").json() == {"active": False}
+    assert [h["is_drill"] for h in c.get("/api/hazards").json()] == [False]
