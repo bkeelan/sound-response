@@ -68,7 +68,7 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 
 ## Amendments from the first SQL pass (2026-12-10)
 
-- `facility_state` and `zone_impact` carry `updated_at`; Lightning may return every upsert version, so readers dedupe on it (both are in `setup_rtce.NEWEST_FIRST`).
+- `facility_state` and `zone_impact` carry `updated_at`; `/query/v1` returns only the latest row per key, but the `/query/v1alpha1` fallback may return every version, so readers dedupe on it (both are in `setup_rtce.NEWEST_FIRST`).
 - `zone_impact` carries `source` (`SIMULATED`, `REAL`, `MIXED`, `NONE`) and `is_drill` (true only when every active exposure in the zone is simulated), so the DRILL invariant holds on aggregates too.
 - A `facility_state` row with no active exposure has `source = 'NONE'`, `is_drill = false`.
 - Crews and shelters have no zone of their own: a crew's `home_base` is its depot's facility name and a shelter's `name` equals its SHELTER facility's name, and `zone_impact` joins on those names. Facility names are unique per type (tested in `tests/test_facilities.py`), so the join is exact; if that ever changes, switch both to facility ids.

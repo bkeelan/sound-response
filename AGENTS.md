@@ -24,7 +24,7 @@ There is one lab, `sound-response`, whose Terraform root is `terraform/sound-res
 
 * Run joins, aggregations, enrichment, and complex computation in Flink, not Lightning Tables.
 * Every Lightning query returns at most 200 rows, even with `LIMIT 500` or a filter, and OFFSET, COUNT, and GROUP BY are rejected. Keep a served window small enough that one query returns it, and page anything larger by key (`WHERE "key" > 'last' ORDER BY "key" LIMIT 200`).
-* Lightning returns every version of an upsert row, not just the latest, in key order and capped at 200 (observed in the quickstart this repo is built on; it never compacted). Give an upsert table an `as_of` column, read it `ORDER BY as_of DESC`, and take the first row per key (`NEWEST_FIRST` in `scripts/setup_rtce.py` lists such tables). `ORDER BY` sorts across all versions, so a read of the newest rows still sees every key.
+* `/query/v1` returns only the latest row of each upsert key, as Confluent documents (measured: `facility_state` 120 rows for 120 keys after a full drill). The quickstart this repo is built on saw every version, apparently on `/query/v1alpha1`, which `scripts/lightning_client.py` still falls back to. So keep an `as_of`/`updated_at` column on upsert tables, read them `ORDER BY ... DESC`, and keep the first row per key (`NEWEST_FIRST` in `scripts/setup_rtce.py`): harmless on `/query/v1`, correct on the fallback.
 * Real data is limited to public hazard feeds (USGS, NWS). Everything else is synthetic; no real PII.
 * The app reads current state through Lightning Tables, and connected agents can query it through RTCE/MCP. Flink output reaches Lightning only at its once-a-minute commit.
 * Keep secrets and internal material out of tracked files.

@@ -883,8 +883,9 @@ def _lightning_literal(value) -> str:
     return "'" + str(value).replace("'", "''") + "'"
 
 
-# Lightning keeps every version of an upsert row, so tables listed here are read newest first (topic -> ordering
-# column): the first rows are each key's current one. Mirrors terraform/sound-response's newest_first_topics output.
+# Upsert tables, read newest first (topic -> ordering column) so the first row per key is its current one. `/query/v1`
+# already returns one row per key; the `/query/v1alpha1` fallback can return every version, which this ordering and the
+# readers' dedupe handle. Mirrors terraform/sound-response's newest_first_topics output.
 NEWEST_FIRST: dict[str, str] = {
     "shelter_inventory": "as_of",
     "crews": "as_of",
