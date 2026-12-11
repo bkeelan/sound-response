@@ -144,6 +144,14 @@ The whole budget is a signup credit, so know what is billing. Prices are on the 
 
 `uv run deploy` prints this reminder before Terraform runs. It also refuses to create a second Sound Response environment in an account that already has one; pass `--environment env-xxxxx` to deploy into the existing one, or `--allow-second-environment` to create another on purpose. Re-running deploy from the checkout that made the environment is an update and is never refused.
 
+## Run Flink SQL from the terminal
+
+```shell
+uv run flink-sql spike.sql          # SELECT/SHOW/DESCRIBE run; CREATE/DROP/INSERT/ALTER ask first (or pass --yes)
+```
+
+Statements end with `;`. A line like `SET 'sql.snapshot.mode' = 'now';` applies to the statements after it (there is no RESET). Results print as plain text you can paste into a chat. Statements run as the same service account and catalog as the Terraform-managed ones, are named `cli-<timestamp>-<n>`, and any that is still running when the command ends (every unbounded `SELECT`, every `INSERT`) is deleted, so it stops billing; a pipeline you want to keep belongs in Terraform.
+
 ## Clean up
 
 Check on a deployment, or pause its pipeline:
