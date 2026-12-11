@@ -24,6 +24,8 @@ credentials.env
 secrets/
 **/credentials.json
 *.tfvars.backup
+# Written by deploy after core applies: every API key and secret in plain text (scripts/generate_deployment_summary.py).
+**/DEPLOYED_RESOURCES.md
 
 # Terraform
 .terraform/

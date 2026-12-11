@@ -17,6 +17,22 @@ from pathlib import Path
 WINDOWS = sys.platform == "win32"
 
 
+def owner_only(*paths: Path) -> None:
+    """Make files that hold secrets (credentials.env, tfvars, Terraform state) readable by their owner only.
+
+    Terraform's `sensitive` only hides values in its output; the files themselves stay plain text, and a new file
+    gets the umask's usual world-readable 644. Skipped on Windows, where chmod can only toggle read-only and the
+    user profile's ACLs already keep other users out. A path that doesn't exist yet is skipped.
+    """
+    if WINDOWS:
+        return
+    for path in paths:
+        try:
+            os.chmod(path, 0o600)
+        except FileNotFoundError:
+            pass
+
+
 def exe(name: str) -> str:
     """The program to put first in a subprocess argv for a tool found on PATH.
 

@@ -9,6 +9,8 @@ Provides functions for:
 import shutil
 from pathlib import Path
 
+from scripts import processes
+
 
 def get_credential_value(creds: dict[str, str], key: str) -> str | None:
     """
@@ -37,8 +39,8 @@ def write_tfvars_file(tfvars_path: Path, content: str) -> bool:
     """
     try:
         # Backup existing file
+        backup_path = tfvars_path.with_suffix(".tfvars.backup")
         if tfvars_path.exists():
-            backup_path = tfvars_path.with_suffix(".tfvars.backup")
             shutil.copy2(tfvars_path, backup_path)
 
         # Ensure parent directory exists
@@ -47,6 +49,7 @@ def write_tfvars_file(tfvars_path: Path, content: str) -> bool:
         # Write new content
         with open(tfvars_path, "w", encoding="utf-8") as f:
             f.write(content)
+        processes.owner_only(tfvars_path, backup_path)
 
         return True
     except Exception as e:
@@ -54,21 +57,20 @@ def write_tfvars_file(tfvars_path: Path, content: str) -> bool:
         return False
 
 
-# Every region gets Basic unless TF_VAR_kafka_cluster_type (in credentials.env) overrides it. Changing the type
-# of an existing cluster replaces the cluster, so switching means destroy, set the variable, then deploy.
+# Every region gets Standard unless TF_VAR_kafka_cluster_type (in credentials.env) overrides it. Not Basic: Basic
+# clusters reject topic-level role bindings (403 "Basic Clusters can not use resource roles"), and the RTCE reader
+# needs DeveloperRead on topic=* (terraform/core/main.tf). Changing the type of an existing cluster replaces the
+# cluster, so switching means destroy, set the variable, then deploy.
 
 
 def kafka_cluster_type(region: str, override: str | None = None) -> str:
-    """The Kafka cluster type for a deployment: the override if set, else Basic (the cheapest type
-    Lightning Tables supports; Flink and RTCE on Basic are unverified, so
-    TF_VAR_kafka_cluster_type=standard is the fallback)."""
-    return override or "basic"
+    """The Kafka cluster type for a deployment: the override if set, else Standard (Basic can't hold the RTCE
+    reader's topic-level role binding; see the comment above)."""
+    return override or "standard"
 
 
 def generate_core_tfvars_content(
     region: str,
-    api_key: str,
-    api_secret: str,
     resource_prefix: str | None = None,
     deployment_name: str | None = None,
     environment_name: str | None = None,
@@ -79,23 +81,19 @@ def generate_core_tfvars_content(
 
     Args:
         region: AWS region
-        api_key: Confluent Cloud API key
-        api_secret: Confluent Cloud API secret
         resource_prefix: Resource name prefix (defaults to the terraform default)
         deployment_name: Fixed base name such as SOUND-RESPONSE, used instead of the
             prefix plus a random suffix (optional)
         environment_name: Base name for just the environment, cluster, and compute pool
             (optional, defaults to deployment_name)
         cluster_type: Kafka cluster type, basic, standard or dedicated (optional; when omitted the
-            line is left out and terraform/core's default, basic, applies)
+            line is left out and terraform/core's default, standard, applies)
 
     Returns:
         Formatted terraform.tfvars content
     """
     content = f"""# Core Infrastructure Configuration (AWS-only)
 cloud_region = "{region}"
-confluent_cloud_api_key = "{api_key}"
-confluent_cloud_api_secret = "{api_secret}"
 """
     if resource_prefix:
         content += f'resource_prefix = "{resource_prefix}"\n'
@@ -122,16 +120,13 @@ def write_tfvars_for_deployment(root: Path, region: str, creds: dict[str, str], 
         creds: Credentials dict (supports TF_VAR_-prefixed and bare keys)
         resource_prefix: Optional resource name prefix override
     """
-    api_key = get_credential_value(creds, "confluent_cloud_api_key")
-    api_secret = get_credential_value(creds, "confluent_cloud_api_secret")
-    if not (api_key and api_secret):
-        return
+    # The Cloud API key is not written here: deploy and destroy export credentials.env as TF_VAR_ environment
+    # variables before Terraform runs, so a copy in this file would only be one more plain-text secret on disk.
+    # A hand-run `terraform` in terraform/core therefore needs credentials.env exported first.
 
     core_tfvars_path = root / "terraform" / "core" / "terraform.tfvars"
     content = generate_core_tfvars_content(
         region,
-        api_key,
-        api_secret,
         resource_prefix=resource_prefix or None,
         deployment_name=get_credential_value(creds, "deployment_name"),
         environment_name=get_credential_value(creds, "environment_name"),

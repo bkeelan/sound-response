@@ -43,7 +43,12 @@ def run_terraform(env_path: Path, auto_approve: bool = True, targets: tuple[str,
         apply_cmd += [f"-target={target}" for target in targets]
 
         print(f"Running terraform apply in {env_path}...")
-        subprocess.run(apply_cmd, cwd=env_path, check=True, env=processes.terraform_env())
+        # A failed or interrupted apply still leaves secrets in the state file,
+        # so lock it down whether or not apply succeeds.
+        try:
+            subprocess.run(apply_cmd, cwd=env_path, check=True, env=processes.terraform_env())
+        finally:
+            processes.owner_only(env_path / "terraform.tfstate", env_path / "terraform.tfstate.backup")
 
         print(f"✓ Deployment successful: {env_path.name}")
 
@@ -85,7 +90,10 @@ def run_terraform_destroy(env_path: Path, auto_approve: bool = True) -> bool:
             destroy_cmd.append("-auto-approve")
 
         print(f"Running terraform destroy in {env_path}...")
-        subprocess.run(destroy_cmd, cwd=env_path, check=True, env=processes.terraform_env())
+        try:
+            subprocess.run(destroy_cmd, cwd=env_path, check=True, env=processes.terraform_env())
+        finally:
+            processes.owner_only(env_path / "terraform.tfstate", env_path / "terraform.tfstate.backup")
 
         print(f"✓ Destroy successful: {env_path.name}")
 
@@ -138,6 +146,7 @@ def _generate_deployment_summary(env_path: Path) -> None:
         # Generate markdown file
         output_file = env_path / "DEPLOYED_RESOURCES.md"
         generate_credentials_markdown(cloud_provider, tf_outputs, output_file)
+        processes.owner_only(output_file)
 
     except Exception as e:
         print(f"Warning: Failed to generate deployment summary: {e}")

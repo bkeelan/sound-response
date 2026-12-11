@@ -30,6 +30,7 @@ def load_or_create_credentials_file(root: Path) -> tuple[Path, dict[str, str]]:
     example_file = root / "credentials.env.example"
 
     if creds_file.exists():
+        processes.owner_only(creds_file)
         return creds_file, dotenv_values(creds_file)
 
     if example_file.exists():
@@ -38,6 +39,7 @@ def load_or_create_credentials_file(root: Path) -> tuple[Path, dict[str, str]]:
         print(f"\nCreated {creds_file} from example template.")
     else:
         creds_file.touch()
+    processes.owner_only(creds_file)
 
     return creds_file, {}
 
