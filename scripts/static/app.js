@@ -108,11 +108,26 @@ async function decide(d, action) {
     body: JSON.stringify({ action, dispatch_id: d.dispatch_id, crew_id: d.crew_id, facility_id: d.facility_id, is_drill: !!d.is_drill }) });
   $("status").textContent = r.ok ? `${action} recorded for ${d.dispatch_id}` : "Decision failed: " + r.status;
 }
+// Rows arrive grouped by facility, newest first (console.py sort_dispatches), so a replacement sits above the card it supersedes.
 function drawDispatches(rows) {
+  const shown = new Set(rows.map((d) => d.dispatch_id));
   fillPanel($("dispatches"), rows.map((d) => {
-    const c = el("div", null, "card");
+    const superseded = d.status === "SUPERSEDED";
+    const c = el("div", null, superseded ? "card superseded" : "card");
+    c.id = "dispatch-" + d.dispatch_id;
     c.append(el("b", `${d.facility_id}: crew ${d.crew_id}, ${d.eta_min} min away`), ...drillTag(d), el("br"),
-      `${d.status}${d.shelter_id ? ", shelter " + d.shelter_id : ""}. ${d.reason || ""}`);
+      el("span", d.status, "status-" + String(d.status).toLowerCase()),
+      d.shelter_id ? `, shelter ${d.shelter_id}` : "", el("br"), el("span", d.reason || "", "why"));
+    if (superseded && d.superseded_by) {
+      // The replacement can be missing from this poll (not yet in Lightning, or past the 200-row window): no dead link.
+      let ref = el("span", "replaced by " + d.superseded_by, "replaced-by");
+      if (shown.has(d.superseded_by)) {
+        ref = el("a", ref.textContent, "replaced-by");
+        ref.href = "#dispatch-" + encodeURIComponent(d.superseded_by);
+        ref.onclick = (e) => { e.preventDefault(); document.getElementById("dispatch-" + d.superseded_by)?.scrollIntoView({ block: "nearest" }); };
+      }
+      c.append(el("br"), ref);
+    }
     if (d.status === "OFFERED") {
       c.append(el("br"));
       for (const a of ["ACCEPT", "REJECT"]) { const b = el("button", a); b.onclick = () => decide(d, a); c.append(b); }

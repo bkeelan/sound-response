@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from scripts import drill
-from scripts.console import FakeSink, create_app
+from scripts.console import FakeSink, create_app, sort_dispatches
 from scripts.lightning_client import CachedLightning, FakeLightning
 
 
@@ -133,3 +133,105 @@ def test_no_drill_banner_for_real_only_hazards(tmp_path):
     c = _flagged_client(tmp_path, drill_hazard=False)
     assert c.get("/api/drill").json() == {"active": False}
     assert [h["is_drill"] for h in c.get("/api/hazards").json()] == [False]
+
+
+def _dispatch_client(tmp_path):
+    """Hand-written dispatches in the data-model shape: a drill re-plan for F-1 and a real-hazard offer for F-2."""
+    first = {
+        "facility_id": "F-1",
+        "event_id": "Q1",
+        "option_n": 1,
+        "crew_id": "C-04",
+        "eta_min": 12,
+        "shelter_id": "S-02",
+        "reason": "DRILL: nearest structural crew; S-02 has space",
+        "status": "OFFERED",
+        "source": "SIMULATED",
+        "is_drill": True,
+        "recommended_at": "2026-01-15T18:03:30.000Z",
+        "superseded_by": None,
+    }
+    replan = {
+        **first,
+        "option_n": 2,
+        "shelter_id": "S-03",
+        "reason": "DRILL: S-02 is full; S-03 has space",
+        "recommended_at": "2026-01-15T18:15:30.000Z",
+    }
+    real = {
+        **first,
+        "facility_id": "F-2",
+        "event_id": "N1",
+        "crew_id": "C-09",
+        "eta_min": 7,
+        "shelter_id": None,
+        "reason": "nearest utility crew",
+        "source": "NWS",
+        "is_drill": False,
+        "recommended_at": "2026-01-15T18:10:00.000Z",
+    }
+    _write_rows(
+        tmp_path,
+        "dispatches",
+        [
+            ("F-1>Q1-O1", first),
+            ("F-1>Q1-O2", replan),
+            ("F-2>N1-O1", real),
+            # The superseding write keeps recommended_at, so only arrival order says it is the newer version.
+            ("F-1>Q1-O1", {**first, "status": "SUPERSEDED", "superseded_by": "F-1>Q1-O2"}),
+        ],
+    )
+    return TestClient(create_app(CachedLightning(FakeLightning(tmp_path), ttl=0), FakeSink(tmp_path)))
+
+
+def test_dispatch_feed_keeps_the_superseded_version_on_a_recommended_at_tie(tmp_path):
+    rows = {r["dispatch_id"]: r for r in _dispatch_client(tmp_path).get("/api/dispatches").json()}
+    assert {k: r["status"] for k, r in rows.items()} == {
+        "F-1>Q1-O1": "SUPERSEDED",
+        "F-1>Q1-O2": "OFFERED",
+        "F-2>N1-O1": "OFFERED",
+    }
+    assert rows["F-1>Q1-O1"]["superseded_by"] == "F-1>Q1-O2"
+    card = rows["F-1>Q1-O2"]
+    assert (card["crew_id"], card["eta_min"], card["shelter_id"]) == ("C-04", 12, "S-03")
+    assert card["reason"].startswith("DRILL:")
+
+
+def test_dispatch_feed_groups_by_facility_with_the_replacement_above(tmp_path):
+    rows = _dispatch_client(tmp_path).get("/api/dispatches").json()
+    assert [r["dispatch_id"] for r in rows] == ["F-1>Q1-O2", "F-1>Q1-O1", "F-2>N1-O1"]
+    # The per-card DRILL chip reads is_drill straight from these rows.
+    assert [(r["is_drill"], r["source"]) for r in rows] == [(True, "SIMULATED"), (True, "SIMULATED"), (False, "NWS")]
+
+
+def test_superseded_sorts_below_a_replacement_with_the_same_timestamp():
+    at = "2026-01-15T18:03:30.000Z"
+    old = {"dispatch_id": "a", "facility_id": "F-1", "status": "SUPERSEDED", "recommended_at": at}
+    new = {"dispatch_id": "b", "facility_id": "F-1", "status": "OFFERED", "recommended_at": at}
+    assert [r["dispatch_id"] for r in sort_dispatches([old, new])] == ["b", "a"]
+
+
+def test_a_re_plan_chain_with_one_timestamp_renders_newest_first():
+    at = "2026-01-15T18:03:30.000Z"
+    a = {"dispatch_id": "A", "facility_id": "F-1", "status": "SUPERSEDED", "superseded_by": "B", "recommended_at": at}
+    b = {"dispatch_id": "B", "facility_id": "F-1", "status": "SUPERSEDED", "superseded_by": "C", "recommended_at": at}
+    c = {"dispatch_id": "C", "facility_id": "F-1", "status": "OFFERED", "superseded_by": None, "recommended_at": at}
+    for rows in ([a, b, c], [c, b, a], [b, a, c]):
+        assert [r["dispatch_id"] for r in sort_dispatches(rows)] == ["C", "B", "A"]
+
+
+class _OldestFirstOnTies:
+    """Lightning stand-in that returns a tie in the worst order: the OFFERED version before the SUPERSEDED one."""
+
+    def query(self, sql, max_rows=200):
+        at = "2026-01-15T18:03:30.000Z"
+        row = {"key": "F-1>Q1-O1", "facility_id": "F-1", "recommended_at": at, "is_drill": True}
+        if "`dispatches`" not in sql:
+            return []
+        return [{**row, "status": "OFFERED"}, {**row, "status": "SUPERSEDED", "superseded_by": "F-1>Q1-O2"}]
+
+
+def test_dispatch_tie_resolves_by_status_whatever_order_lightning_returns(tmp_path):
+    c = TestClient(create_app(_OldestFirstOnTies(), FakeSink(tmp_path)))
+    [row] = c.get("/api/dispatches").json()
+    assert row["status"] == "SUPERSEDED"

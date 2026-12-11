@@ -60,16 +60,18 @@ def select(table: str, where=(), order_by: tuple[str, str] | None = None, limit:
 
 
 def dedupe_latest(rows: list[dict], key: str, order_col: str) -> list[dict]:
-    """One row per `key`, the one with the greatest `order_col`; a tie keeps the row seen last.
+    """One row per `key`, the one with the greatest `order_col`; a tie keeps the row seen first.
 
-    Lightning returns every upsert version (AGENTS.md), so readers must collapse them. ISO-8601 UTC
-    timestamps sort correctly as strings; None sorts oldest.
+    The `/query/v1alpha1` fallback returns every upsert version (AGENTS.md), so readers must collapse them. Callers
+    read `ORDER BY order_col DESC`, so on a tie the first row is the newer version: an OFFERED dispatch and the
+    SUPERSEDED version of it can share `recommended_at`. ISO-8601 UTC timestamps sort correctly as strings; None
+    sorts oldest.
     """
     best: dict = {}
     for row in rows:
         k = row.get(key)
         cur = best.get(k)
-        if cur is None or _sortable(row.get(order_col)) >= _sortable(cur.get(order_col)):
+        if cur is None or _sortable(row.get(order_col)) > _sortable(cur.get(order_col)):
             best[k] = row
     return list(best.values())
 
@@ -246,7 +248,11 @@ class FakeLightning:
                 raise LightningError(f"FakeLightning does not understand condition: {part}")
             rows = [r for r in rows if _compare(r.get(c["c"]), c["op"], _parse_literal(c["v"]))]
         if m["oc"]:
-            rows.sort(key=lambda r: _sortable(r.get(m["oc"])), reverse=m["od"] == "DESC")
+            # Each appended line is a newer version, so DESC lists later lines first on a tie, as dedupe_latest expects.
+            descending = m["od"] == "DESC"
+            rows = sorted(
+                rows[::-1] if descending else rows, key=lambda r: _sortable(r.get(m["oc"])), reverse=descending
+            )
         return rows[: min(int(m["n"]), max_rows, MAX_ROWS)]
 
 

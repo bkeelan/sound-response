@@ -25,3 +25,7 @@ footer { padding:4px 12px; font-size:12px; opacity:.8; }
 .ring-sw { display:inline-block; width:10px; height:10px; border:3px solid #00838f; border-radius:50%; margin:0 6px 0 8px; }
 .crew-icon { background:#1565c0; border:2px solid #fff; width:14px; height:14px; transform:rotate(45deg); }
 .drill-label { color:var(--drill); font-weight:700; font-size:11px; background:#fffd; padding:0 3px; border-radius:3px; white-space:nowrap; }
+.card .why { font-style:italic; }
+.card.superseded { opacity:.6; }
+.card.superseded b, .card.superseded .why { text-decoration:line-through; }
+.status-superseded { font-weight:700; }

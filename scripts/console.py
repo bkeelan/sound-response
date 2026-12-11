@@ -44,6 +44,8 @@ LATEST_BY = {
     "dispatches": "recommended_at",
     "sitreps": "written_at",
 }
+# A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
+STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
 
 
 class DecisionIn(BaseModel):
@@ -78,6 +80,39 @@ def _facility_id(row: dict) -> dict:
     return {**row, "facility_id": row.get("facility_id") or row["key"]}
 
 
+def sort_dispatches(rows: list[dict]) -> list[dict]:
+    """Group cards by facility, the facility with the newest card first, and within it newest first.
+
+    A replacement can share `recommended_at` with the card it supersedes, so a tie falls back to the
+    `superseded_by` chain: a card sorts below every card that replaced it, directly or through a re-plan of a
+    re-plan (A -> B -> C renders C, B, A).
+    """
+    by_id = {r.get("dispatch_id"): r for r in rows}
+
+    def stamp(row):
+        return row.get("recommended_at") or ""
+
+    def hops(row):
+        # Steps to reach a card that is not superseded; a SUPERSEDED card with no (or an unseen) superseded_by
+        # still counts one. Capped so a cycle in bad data cannot hang.
+        n = 0
+        while row.get("status") == "SUPERSEDED" and n < len(rows):
+            n += 1
+            row = by_id.get(row.get("superseded_by"), {})
+        return n
+
+    newest: dict[str, str] = {}
+    for r in rows:
+        f = r.get("facility_id") or ""
+        newest[f] = max(newest.get(f, ""), stamp(r))
+
+    def order(row):
+        f = row.get("facility_id") or ""
+        return (newest[f], f, stamp(row), -hops(row))
+
+    return sorted(rows, key=order, reverse=True)
+
+
 def create_app(lightning, sink) -> FastAPI:
     app = FastAPI(title="Sound Response dispatch console", docs_url=None, redoc_url=None)
 
@@ -97,6 +132,15 @@ def create_app(lightning, sink) -> FastAPI:
 
     def latest(table, **kw):
         found = rows(table, **kw)
+        if table == "dispatches":
+            # SQL ORDER BY leaves ties in any order, and a dispatch's OFFERED and SUPERSEDED versions share
+            # recommended_at. A status only moves forward, so rank it to put the newest version first on a tie.
+            # sorted(), not sort(): the list may be the cached Lightning result shared with other requests.
+            found = sorted(
+                found,
+                key=lambda r: (r.get("recommended_at") or "", STATUS_RANK.get(r.get("status"), 0)),
+                reverse=True,
+            )
         return dedupe_latest(found, "key", LATEST_BY[table])
 
     def hazards():
@@ -136,7 +180,7 @@ def create_app(lightning, sink) -> FastAPI:
 
     @app.get("/api/dispatches")
     def dispatches():
-        return [{**r, "dispatch_id": r["key"]} for r in latest("dispatches", optional=True)]
+        return sort_dispatches([{**r, "dispatch_id": r["key"]} for r in latest("dispatches", optional=True)])
 
     @app.get("/api/sitreps")
     def sitreps():

@@ -22,7 +22,7 @@ def write(tmp_path, table, rows):
     )
 
 
-def test_dedupe_latest_keeps_newest_version_and_last_on_tie():
+def test_dedupe_latest_keeps_newest_version_and_first_on_tie():
     rows = [
         {"key": "a", "as_of": "2026-01-01T00:00:02Z", "v": 2},
         {"key": "a", "as_of": "2026-01-01T00:00:01Z", "v": 1},
@@ -30,7 +30,7 @@ def test_dedupe_latest_keeps_newest_version_and_last_on_tie():
         {"key": "b", "as_of": "2026-01-01T00:00:01Z", "v": "y"},
     ]
     out = {r["key"]: r["v"] for r in dedupe_latest(rows, "key", "as_of")}
-    assert out == {"a": 2, "b": "y"}
+    assert out == {"a": 2, "b": "x"}  # rows arrive newest first, so the first of a tie is the newer version
 
 
 def test_select_quotes_reserved_words_and_caps_limit():
