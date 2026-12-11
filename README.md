@@ -119,6 +119,15 @@ uv run console --fake tmp/drill-dry-run                         # http://127.0.0
 
 The same commands work in Windows PowerShell. Without `--fake`, `uv run console` reads the deployed Lightning Tables with the Global API key from `credentials.env` and writes operator ACCEPT/REJECT decisions to the `decisions` topic. It binds to 127.0.0.1 and has no login; keep it that way. Hazard attribution (USGS, NWS) appears only while a real hazard is on the map.
 
+The dry run has no Flink, so every facility shows OK. To work on the console offline with real risk colors, zone counts and cards, save the deployed Lightning Tables during a cloud drill and replay them later:
+
+```bash
+uv run snapshot tmp/snap-t3m30           # needs only the Global API key in credentials.env
+uv run console --fake tmp/snap-t3m30
+```
+
+The same commands work in Windows PowerShell. `snapshot` sends the same queries the console sends and writes one `<table>.jsonl` per table, so the replay shows what the live console showed at that moment. Taking one at T+3:30, T+10:30, T+16 and T+40 of a drill covers the HIGH, re-plan and expiry states.
+
 ## Test the producers locally
 
 A local Kafka broker and Schema Registry (Docker Compose) let you test the producers (`drill`, `hazard-ingest` and the console's decisions writer) for serialization, key-format and schema-registration bugs without spending Confluent Cloud credit.
