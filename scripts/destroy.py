@@ -40,7 +40,9 @@ def cleanup_terraform_artifacts(env_path: Path) -> None:
     - *.tfstate* files
     - *.tfvars* files
     - .terraform/ directory
-    - .terraform.lock.hcl file
+
+    Keeps .terraform.lock.hcl: it is committed on purpose, to pin provider hashes against a substituted
+    release, so deleting it would show as a change to a tracked file and let the next init re-resolve hashes.
     - FLINK_SQL_COMMANDS.md (auto-generated summary)
     - mcp_commands.txt (legacy file)
 
@@ -63,11 +65,6 @@ def cleanup_terraform_artifacts(env_path: Path) -> None:
         terraform_dir = env_path / ".terraform"
         if terraform_dir.exists():
             shutil.rmtree(terraform_dir)
-
-        # Remove .terraform.lock.hcl file
-        lock_file = env_path / ".terraform.lock.hcl"
-        if lock_file.exists():
-            lock_file.unlink()
 
         # Remove auto-generated Flink SQL summary file
         flink_sql_summary = env_path / "FLINK_SQL_COMMANDS.md"

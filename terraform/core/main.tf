@@ -101,9 +101,8 @@ data "confluent_schema_registry_cluster" "sr-cluster" {
   ]
 }
 
-# Basic by default (unverified for Flink/RTCE; "standard" is the fallback). kafka_cluster_type = "dedicated" (1 CKU) adds the hotel Webhooks source
-# connector, which needs a Dedicated cluster; without it the generator publishes hotel rows
-# straight to Kafka. The resource keeps its `standard` name so existing deployments don't move.
+# Standard by default: Basic rejects the RTCE reader's topic-level role binding below (variables.tf explains).
+# The resource keeps its `standard` name whatever the type, so changing the default doesn't rename it in state.
 # Changing the type of an existing cluster replaces it.
 
 resource "confluent_kafka_cluster" "standard" {

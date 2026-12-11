@@ -45,9 +45,9 @@ variable "cloud_region" {
 }
 
 variable "kafka_cluster_type" {
-  description = "Kafka cluster type: basic (default), standard, or dedicated (1 CKU). Flink and Lightning/RTCE on a Basic cluster are UNVERIFIED for this lab; if statements or Lightning tables fail to start on Basic, set standard (the known-good fallback from the quickstart). Changing the type on an existing cluster replaces it. `uv run deploy` uses basic unless TF_VAR_kafka_cluster_type is set in credentials.env."
+  description = "Kafka cluster type: standard (default), basic, or dedicated (1 CKU). Basic does not work with this root: Confluent rejects the RTCE reader's topic-level DeveloperRead role binding on Basic clusters (403 \"Basic Clusters can not use resource roles\"). Changing the type on an existing cluster replaces it. `uv run deploy` uses standard unless TF_VAR_kafka_cluster_type is set in credentials.env."
   type        = string
-  default     = "basic"
+  default     = "standard"
 
   validation {
     condition     = contains(["basic", "standard", "dedicated"], var.kafka_cluster_type)
