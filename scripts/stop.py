@@ -17,6 +17,7 @@ from scripts import setup_rtce as rtce
 from scripts.terraform import get_project_root
 
 RUNNING = "RUNNING"
+CLI_TIMEOUT = 60
 
 
 class Deployment:
@@ -35,15 +36,26 @@ class Deployment:
 
 
 def run_cli(args: list[str]) -> subprocess.CompletedProcess:
-    """The single seam through which stop and status touch the Confluent CLI; tests replace it."""
-    return subprocess.run(
-        [processes.exe("confluent"), *args],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        encoding="utf-8",
-        errors="replace",
-    )
+    """The single seam through which stop and status touch the Confluent CLI; tests replace it.
+
+    Output is captured, so a CLI prompt (an expired login, a missing API key) would be invisible and
+    wait out the timeout; with no stdin it fails at once instead. A timeout becomes a failed result
+    rather than an exception so one slow check doesn't abort the rest.
+    """
+    try:
+        return subprocess.run(
+            [processes.exe("confluent"), *args],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=CLI_TIMEOUT,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(
+            args, 124, "", f"confluent {' '.join(args[:3])} timed out after {CLI_TIMEOUT}s"
+        )
 
 
 def json_from(stdout: str):

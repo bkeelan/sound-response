@@ -226,14 +226,18 @@ def _flink_scope(infra: dict[str, str]) -> list[str]:
 
 
 def agent_connection_exists(infra: dict[str, str]) -> bool:
-    result = subprocess.run(
-        [processes.exe("confluent"), "flink", "connection", "describe", AGENT_CONNECTION, *_flink_scope(infra)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        encoding="utf-8",
-        errors="replace",
-    )
+    try:
+        result = subprocess.run(
+            [processes.exe("confluent"), "flink", "connection", "describe", AGENT_CONNECTION, *_flink_scope(infra)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            encoding="utf-8",
+            errors="replace",
+        )
+    except subprocess.TimeoutExpired:
+        return False
     return result.returncode == 0
 
 
@@ -413,6 +417,7 @@ def rtce_topic_phases(api_key: str, api_secret: str, infra: dict[str, str]) -> d
     cluster_id = infra["cluster_id"]
 
     # CLI path — reliable when user is logged in via `confluent login`.
+    result = None
     try:
         result = subprocess.run(
             [
@@ -427,17 +432,27 @@ def rtce_topic_phases(api_key: str, api_secret: str, infra: dict[str, str]) -> d
                 "-o",
                 "json",
             ],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
-            timeout=30,
+            # Every CLI call has been seen to take ~30 s on some machines (WSL2), so 30 s here timed out
+            # and fell through to the REST call, which reported every served table missing.
+            timeout=90,
             encoding="utf-8",
             errors="replace",
         )
         if result.returncode == 0:
             items = json.loads(result.stdout or "[]")
             return {i["topic_name"]: i.get("phase", "UNKNOWN") for i in items if i.get("phase") != "DISABLED"}
-    except Exception:
-        pass
+        first_line = (result.stderr or result.stdout).strip().splitlines()[:1]
+        print(
+            f"  Warning: `confluent rtce rtce-topic list` failed: {first_line[0] if first_line else result.returncode}"
+        )
+    except Exception as exc:
+        # Say why, with the start of the output: a parse failure here (e.g. different field names)
+        # would otherwise fall through to the REST call, which can return an empty list silently.
+        head = (result.stdout if result else "")[:300]
+        print(f"  Warning: could not read `confluent rtce rtce-topic list` ({exc!r}); output began: {head!r}")
 
     # REST API fallback (requires CloudClusterAdmin on the Global API key).
     url = f"https://api.confluent.cloud/rtce/v1/rtce-topics?environment={env_id}&spec.kafka_cluster={cluster_id}"

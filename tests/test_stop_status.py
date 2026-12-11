@@ -141,3 +141,40 @@ def test_entry_points_are_registered():
     assert 'stop = "scripts.stop:main"' in content
     assert 'status = "scripts.status:main"' in content
     assert sys.version_info >= (3, 10)
+
+
+def test_status_counts_every_statement_phase(monkeypatch, dep):
+    cli = FakeCli(_statements(a="RUNNING", b="COMPLETED", c="COMPLETED", d="DEGRADED"))
+    rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "ACTIVE"})
+    detail = next(d for _, label, d in rows if label == "flink statements")
+    assert detail == "1 RUNNING, 0 STOPPED, 0 FAILED, 2 COMPLETED, 1 DEGRADED"
+
+
+def test_status_empty_lightning_listing_is_not_reported_as_missing_tables(monkeypatch, dep):
+    rows = _status_rows(monkeypatch, dep, FakeCli(_statements(a="RUNNING")), {})
+    mark, _, detail = next(r for r in rows if r[1] == "lightning tables")
+    assert mark == "✗"
+    assert "none listed" in detail and "MISSING" not in detail
+
+
+def test_status_main_prints_each_row_with_its_time(monkeypatch, dep, capsys):
+    cli = FakeCli(_statements(a="RUNNING"))
+    _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "ACTIVE"})
+    monkeypatch.setattr(status, "Deployment", lambda root: dep)
+    monkeypatch.setattr(status, "get_project_root", lambda: dep.root)
+    with pytest.raises(SystemExit):  # the fixture's source topics are one short
+        status.main()
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("Checking env-abc in us-west-2")
+    assert lines[1].startswith("✓ environment") and lines[1].endswith("s]")
+    assert len(lines) == 9
+
+
+def test_run_cli_turns_a_timeout_into_a_failed_result(monkeypatch):
+    def hang(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd="confluent", timeout=kwargs["timeout"])
+
+    monkeypatch.setattr(stop.subprocess, "run", hang)
+    result = stop.run_cli(["kafka", "topic", "list"])
+    assert result.returncode == 124
+    assert "timed out" in result.stderr

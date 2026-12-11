@@ -10,7 +10,9 @@ are not copied here; docs/data-model.md is the contract those outputs implement.
 from __future__ import annotations
 
 import sys
+import time
 from collections import Counter
+from collections.abc import Iterator
 
 from scripts import setup_rtce as rtce
 from scripts.stop import Deployment, json_from, list_statements, run_cli
@@ -66,6 +68,11 @@ def check_statements(dep: Deployment) -> Row:
     counts = Counter(s["phase"] for s in statements)
     failed = [s["name"] for s in statements if s["phase"] == "FAILED"]
     detail = f"{counts['RUNNING']} RUNNING, {counts['STOPPED']} STOPPED, {counts['FAILED']} FAILED"
+    # Every other phase too: CREATE TABLE statements end COMPLETED, and a materialized table that is
+    # PENDING or DEGRADED would otherwise vanish from the count.
+    others = sorted(set(counts) - {"RUNNING", "STOPPED", "FAILED"})
+    if others:
+        detail += ", " + ", ".join(f"{counts[p]} {p}" for p in others)
     if failed:
         detail += f" ({', '.join(failed)})"
     return (BAD if failed or not statements else OK, "flink statements", detail)
@@ -77,6 +84,9 @@ def check_lightning(dep: Deployment, served: list[str]) -> Row:
     key = str(dep.core.get("rtce_global_api_key", ""))
     secret = str(dep.core.get("rtce_global_api_secret", ""))
     phases = rtce.rtce_topic_phases(key, secret, dep.infra)
+    if not phases:
+        # Both lookups can come back empty without an error, so an empty answer is not proof of absence.
+        return (BAD, "lightning tables", f"none listed for {len(served)} served topics; see the warning above")
     bad = [f"{t} ({phases.get(t, 'MISSING')})" for t in served if phases.get(t) != "ACTIVE"]
     detail = f"{len(served) - len(bad)}/{len(served)} ACTIVE" + (f", not ready: {', '.join(bad)}" if bad else "")
     return (BAD if bad else OK, "lightning tables", detail)
@@ -91,31 +101,47 @@ def check_agents() -> Row:
     return (UNKNOWN, "agents", "unknown: no confluent CLI subcommand lists Flink agents")
 
 
-def collect(dep: Deployment) -> list[Row]:
+def checks(dep: Deployment) -> Iterator[Row]:
+    """Each check runs only when its row is requested, so main can print rows as they finish."""
     outputs = rtce._read_terraform_outputs(dep.root / "terraform" / "sound-response" / "terraform.tfstate")
-    return [
-        check_environment(dep),
-        check_cluster(dep),
-        check_compute_pool(dep),
-        check_source_topics(dep, outputs.get("source_topics") or []),
-        check_statements(dep),
-        check_lightning(dep, outputs.get("served_topics") or []),
-        check_connection(dep),
-        check_agents(),
-    ]
+    yield check_environment(dep)
+    yield check_cluster(dep)
+    yield check_compute_pool(dep)
+    yield check_source_topics(dep, outputs.get("source_topics") or [])
+    yield check_statements(dep)
+    yield check_lightning(dep, outputs.get("served_topics") or [])
+    yield check_connection(dep)
+    yield check_agents()
+
+
+def collect(dep: Deployment) -> list[Row]:
+    return list(checks(dep))
+
+
+def render_row(row: Row) -> str:
+    mark, label, detail = row
+    return f"{mark} {label:<18}{detail}"
 
 
 def render(rows: list[Row]) -> str:
-    return "\n".join(f"{mark} {label:<18}{detail}" for mark, label, detail in rows)
+    return "\n".join(render_row(row) for row in rows)
 
 
 def main() -> None:
     dep = Deployment(get_project_root())
     if not dep.infra:
         sys.exit(f"{BAD} no deployment: terraform/core has no state. Run `uv run deploy`.")
-    rows = collect(dep)
-    print(render(rows))
-    if any(mark == BAD for mark, _, _ in rows):
+    print(
+        f"Checking {dep.infra['env_id']} in {dep.infra['region']} (each check is a Confluent Cloud call)...", flush=True
+    )
+    any_bad = False
+    started = time.monotonic()
+    for row in checks(dep):
+        elapsed = time.monotonic() - started
+        print(f"{render_row(row)}  [{elapsed:.0f}s]", flush=True)
+        any_bad = any_bad or row[0] == BAD
+        started = time.monotonic()
+    if any_bad:
         sys.exit(1)
 
 
