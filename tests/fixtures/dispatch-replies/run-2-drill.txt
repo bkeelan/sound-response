@@ -1,0 +1,61 @@
+Now let me work through all the calculations.
+
+---
+
+**Facility F-080 — Garnet Hollow Clinic**
+- Type: CLINIC, Lat: 47.0945, Lon: -122.8037, Criticality: 1, Occupancy: 69
+
+**Crew type needed for CLINIC:** MEDICAL or STRUCTURAL
+
+**Available MEDICAL/STRUCTURAL crews:**
+- C-18: MEDICAL, lat 47.56319, lon -122.75573
+- C-03: MEDICAL, lat 47.53, lon -122.32447
+- C-04: STRUCTURAL, lat 47.52945, lon -122.32285
+- C-09: STRUCTURAL, lat 47.18408, lon -122.52316
+- C-06: STRUCTURAL, lat 47.18397, lon -122.52343
+- C-11: STRUCTURAL, lat 46.9678, lon -122.57038
+- C-14: STRUCTURAL, lat 46.96794, lon -122.57289
+- C-19: STRUCTURAL, lat 47.56068, lon -122.75014
+- C-16: STRUCTURAL, lat 47.5604, lon -122.75307
+- C-01: STRUCTURAL, lat 47.52918, lon -122.32545
+
+**Distance calculations (Δlat, Δlon → km):** 1° lat ≈ 111.1 km; 1° lon ≈ 111.1 × cos(47.09°) ≈ 75.7 km
+
+Facility: 47.0945, -122.8037
+
+- **C-11**: Δlat=0.1267°→14.08km, Δlon=0.2333°→17.66km → √(14.08²+17.66²)=√(198.2+311.9)=√510.1≈**22.59 km**
+- **C-14**: Δlat=0.1267°→14.08km, Δlon=0.2308°→17.47km → √(198.2+305.2)=√503.4≈**22.44 km**
+- **C-11** vs **C-14**: C-14 ≈ 22.44 km, C-11 ≈ 22.59 km
+- **C-12 / C-15** are UTILITY — skip
+- **C-09**: Δlat=0.0896°→9.95km, Δlon=0.2805°→21.23km → √(99.0+450.7)=√549.7≈**23.44 km**
+- **C-06**: Δlat=0.0895°→9.94km, Δlon=0.2803°→21.21km → √(98.8+449.9)=√548.7≈**23.42 km**
+- **C-18 (MEDICAL)**: Δlat=0.4687°→52.06km, Δlon=0.0480°→3.63km → √(2710+13.2)=√2723≈**52.18 km**
+- **C-03 (MEDICAL)**: Δlat=0.4355°→48.38km, Δlon=0.4793°→36.27km → √(2340.6+1315.5)=√3656≈**60.47 km**
+- **C-19**: Δlat=0.4662°→51.78km, Δlon=0.0535°→4.05km → √(2681.2+16.4)=√2697.6≈**51.94 km**
+- **C-16**: Δlat=0.4659°→51.74km, Δlon=0.0506°→3.83km → √(2677+14.7)=√2691.7≈**51.88 km**
+- **C-01**: Δlat=0.4347°→48.29km, Δlon=0.4783°→36.19km → √(2331.9+1309.7)=√3641.6≈**60.35 km**
+- **C-04**: Δlat=0.4350°→48.32km, Δlon=0.4809°→36.39km → √(2334.8+1324.2)=√3659≈**60.49 km**
+
+**Ranking (nearest first):** C-14 (22.44 km), C-11 (22.59 km), C-06 (23.42 km), C-09 (23.44 km), …
+
+- **Option 1: C-14** — ETA = 22.44/50×60 = 26.93 → **27 min**
+- **Option 2: C-11** — ETA = 22.59/50×60 = 27.11 → **28 min**
+
+---
+
+**Shelter — Occupancy 69:**
+Need available_spaces ≥ 69. Current shelters (deduped, newest row per key):
+- S-04: 43 spaces (< 69)
+- S-02: 0 spaces
+- S-03: 117 spaces ✅ — lat 46.9827, lon -122.5183
+- S-01: 112 spaces ✅ — lat 47.6055, lon -122.1248
+
+Distances to facility (47.0945, -122.8037):
+- **S-03**: Δlat=0.1118°→12.42km, Δlon=0.2854°→21.60km → √(154.3+466.6)=√620.9≈**24.92 km**
+- **S-01**: Δlat=0.5110°→56.77km, Δlon=0.6789°→51.39km → √(3222.8+2640.9)=√5863.7≈**76.57 km**
+
+**Nearest shelter with ≥69 spaces: S-03** (Lichen Community Shelter, 117 spaces)
+
+---
+
+DRILL: O1_CREW=C-14;O1_ETA_MIN=27;O1_SHELTER=S-03;O2_CREW=C-11;O2_ETA_MIN=28;O2_SHELTER=S-03;WHY=Criticality-1 CLINIC with 69 occupants requires immediate STRUCTURAL crew deployment to the nearest available units from Brindle Operations Depot

@@ -1,0 +1,60 @@
+Now I have all the data I need. Let me work through the calculations.
+
+---
+
+**Facility F-080 — Garnet Hollow Clinic**
+- Type: CLINIC → suitable crew types: **MEDICAL or STRUCTURAL**
+- Lat/Lon: 47.0945, -122.8037
+- Criticality: 1, Occupancy: 69
+
+---
+
+**Crews — deduplicate (keep newest as_of per key) and filter AVAILABLE MEDICAL or STRUCTURAL:**
+
+All crews appear once except C-13 (ON_SITE, discard) and C-08 (ON_SITE, discard). Available MEDICAL or STRUCTURAL crews:
+- C-04 STRUCTURAL @ (47.52945, -122.32285)
+- C-09 STRUCTURAL @ (47.18408, -122.52316)
+- C-11 STRUCTURAL @ (46.9678, -122.57038)
+- C-14 STRUCTURAL @ (46.96794, -122.57289)
+- C-06 STRUCTURAL @ (47.18397, -122.52343)
+- C-19 STRUCTURAL @ (47.56068, -122.75014)
+- C-16 STRUCTURAL @ (47.5604, -122.75307)
+- C-01 STRUCTURAL @ (47.52918, -122.32545)
+- C-18 MEDICAL @ (47.56319, -122.75573)
+- C-03 MEDICAL @ (47.53, -122.32447)
+
+**Distance formula** (Δlat in km ≈ Δlat°×111.1, Δlon in km ≈ Δlon°×111.1×cos(lat)):
+Facility lat ≈ 47.0945, cos(47.09°) ≈ 0.6807
+
+Key candidates — nearest first:
+
+- **C-11** @ (46.9678, -122.57038): Δlat=0.1267°→14.08km, Δlon=0.2333°→17.63km → dist=√(14.08²+17.63²)=√(198.2+310.8)=√509=**22.6 km**
+- **C-14** @ (46.96794, -122.57289): Δlat=0.1266°→14.07km, Δlon=0.2308°→17.44km → dist=√(198.0+304.2)=√502.2=**22.4 km**
+- **C-09** @ (47.18408, -122.52316): Δlat=0.0896°→9.95km, Δlon=0.2805°→21.19km → dist=√(99.0+448.9)=√547.9=**23.4 km**
+- **C-06** @ (47.18397, -122.52343): ~same as C-09 ≈ **23.4 km**
+- **C-04** @ (47.52945, -122.32285): Δlat=0.4350°→48.3km, Δlon=0.4809°→36.33km → dist=√(2332+1320)=√3652=**60.4 km**
+
+Recheck C-14 vs C-11:
+- C-14: Δlat=|47.0945-46.96794|=0.12656°×111.1=14.06km; Δlon=|−122.8037−(−122.57289)|=0.23081°×111.1×0.6807=17.45km → √(197.7+304.5)=√502.2=**22.41 km**
+- C-11: Δlat=|47.0945-46.9678|=0.1267°×111.1=14.08km; Δlon=|−122.8037−(−122.57038)|=0.23332°×111.1×0.6807=17.64km → √(198.2+311.2)=√509.4=**22.57 km**
+
+**O1: C-14** (nearest), dist=22.41 km → ETA = 22.41/50×60 = 26.9 → **27 min**
+**O2: C-11** (next nearest), dist=22.57 km → ETA = 22.57/50×60 = 27.1 → **28 min**
+
+---
+
+**Shelter — occupancy=69, need available_spaces ≥ 69:**
+- S-04: 43 spaces (insufficient)
+- S-02: 0 spaces (insufficient)
+- S-03: 117 spaces ✅ @ (46.9827, -122.5183)
+- S-01: 112 spaces ✅ @ (47.6055, -122.1248)
+
+Distance to facility (47.0945, -122.8037):
+- **S-03** @ (46.9827, -122.5183): Δlat=0.1118°×111.1=12.42km; Δlon=0.2854°×111.1×0.6807=21.57km → √(154.3+465.3)=√619.6=**24.9 km**
+- **S-01** @ (47.6055, -122.1248): Δlat=0.5110°×111.1=56.77km; Δlon=0.6789°×111.1×0.6807=51.33km → √(3222.8+2634.8)=√5857.6=**76.5 km**
+
+Nearest with ≥69 spaces: **S-03**
+
+---
+
+O1_CREW=C-14;O1_ETA_MIN=27;O1_SHELTER=S-03;O2_CREW=C-11;O2_ETA_MIN=28;O2_SHELTER=S-03;WHY=Garnet Hollow Clinic carries criticality 1 and requires immediate structural crew dispatch to protect 69 occupants at risk during event EVT-SPIKE-2.

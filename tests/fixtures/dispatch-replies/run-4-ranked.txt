@@ -1,0 +1,23 @@
+All 4 shelter rows are present, one per key — these are the newest (and only) rows. Now let me analyze:
+
+**Crew Selection (CLINIC → MEDICAL or STRUCTURAL):**
+All 5 candidates are STRUCTURAL, which qualifies. So:
+- **Option 1:** C-14 (nearest, 27 min)
+- **Option 2:** C-11 (next, 28 min)
+
+**Shelter Selection (occupancy = 69):**
+Need `available_spaces ≥ 69`:
+- S-04: 43 ❌
+- S-02: 0 ❌
+- S-03: 117 ✅ (lat 46.9827, lon -122.5183)
+- S-01: 112 ✅ (lat 47.6055, lon -122.1248)
+
+Facility is at lat 47.0945, lon -122.8037. Comparing distances (no recompute needed, just proximity check):
+- S-03 lon diff: |-122.8037 - (-122.5183)| ≈ 0.285, lat diff: |47.0945 - 46.9827| ≈ 0.112 → closer
+- S-01 lon diff: |-122.8037 - (-122.1248)| ≈ 0.679, lat diff: |47.0945 - 47.6055| ≈ 0.511 → farther
+
+**Nearest shelter with ≥ 69 spaces → S-03** (117 available).
+
+---
+
+DRILL: O1_CREW=C-14;O1_ETA_MIN=27;O1_SHELTER=S-03;O2_CREW=C-11;O2_ETA_MIN=28;O2_SHELTER=S-03;WHY=CLINIC F-080 at critical occupancy 69 requires a STRUCTURAL crew and shelter S-03 as the nearest site with sufficient available spaces to absorb all occupants.
