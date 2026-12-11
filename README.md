@@ -146,6 +146,15 @@ The whole budget is a signup credit, so know what is billing. Prices are on the 
 
 ## Clean up
 
+Check on a deployment, or pause its pipeline:
+
+```shell
+uv run status    # ✓/✗ per component; read-only, changes nothing
+uv run stop      # stops every RUNNING Flink statement in the environment; safe to repeat
+```
+
+`status` prints `? unknown` for a component the Confluent CLI cannot report on (currently the agents).
+
 Tear everything down. Enter `y` to confirm:
 
 ```shell

@@ -1,0 +1,143 @@
+"""`uv run stop` and `uv run status` against a fake Confluent CLI."""
+
+import json
+import subprocess
+import sys
+
+import pytest
+
+from scripts import setup_rtce, status, stop
+
+INFRA = {"org_id": "org-1", "env_id": "env-abc", "cluster_id": "lkc-123", "region": "us-west-2"}
+MUTATING = {"stop", "create", "update", "delete", "use", "resume"}
+
+
+def _statements(**phases):
+    return json.dumps([{"name": name, "status": phase} for name, phase in phases.items()])
+
+
+class FakeCli:
+    def __init__(self, statements="[]", fail=()):
+        self.statements = statements
+        self.fail = set(fail)
+        self.calls: list[list[str]] = []
+
+    def __call__(self, args):
+        self.calls.append(list(args))
+        if args[:3] == ["flink", "statement", "list"]:
+            return subprocess.CompletedProcess(args, 0, self.statements, "")
+        if args[:3] == ["flink", "statement", "stop"] and args[3] in self.fail:
+            return subprocess.CompletedProcess(args, 1, "", "boom")
+        if args[:3] == ["flink", "compute-pool", "list"]:
+            return subprocess.CompletedProcess(args, 0, '[{"id": "lfcp-1"}]', "")
+        if args[:3] == ["kafka", "topic", "list"]:
+            return subprocess.CompletedProcess(args, 0, '[{"name": "facilities"}, {"name": "crews"}]', "")
+        return subprocess.CompletedProcess(args, 0, "{}", "")
+
+    @property
+    def stopped(self):
+        return [c[3] for c in self.calls if c[:3] == ["flink", "statement", "stop"]]
+
+
+@pytest.fixture
+def dep(tmp_path):
+    d = stop.Deployment.__new__(stop.Deployment)
+    d.root, d.infra, d.pool_id = tmp_path, INFRA, "lfcp-1"
+    d.core = {"rtce_global_api_key": "k", "rtce_global_api_secret": "s"}
+    return d
+
+
+def _run_stop(monkeypatch, dep, cli, capsys):
+    monkeypatch.setattr(stop, "run_cli", cli)
+    monkeypatch.setattr(stop, "Deployment", lambda root: dep)
+    monkeypatch.setattr(stop, "get_project_root", lambda: dep.root)
+    stop.main()
+    return capsys.readouterr().out
+
+
+def test_stop_with_nothing_running_says_so(monkeypatch, dep, capsys):
+    cli = FakeCli(_statements(a="STOPPED"))
+    out = _run_stop(monkeypatch, dep, cli, capsys)
+    assert "Nothing running." in out
+    assert cli.stopped == []
+
+
+def test_stop_stops_each_running_statement_in_scope(monkeypatch, dep, capsys):
+    cli = FakeCli(_statements(a="RUNNING", b="RUNNING"))
+    out = _run_stop(monkeypatch, dep, cli, capsys)
+    assert cli.stopped == ["a", "b"]
+    assert "stopped a" in out and "stopped b" in out
+    assert "Stopped 2 statement(s)." in out
+    stop_call = next(c for c in cli.calls if c[:3] == ["flink", "statement", "stop"])
+    assert stop_call[4:] == ["--cloud", "aws", "--region", "us-west-2", "--environment", "env-abc"]
+
+
+def test_stop_skips_stopped_failed_and_completed(monkeypatch, dep, capsys):
+    cli = FakeCli(_statements(a="STOPPED", b="FAILED", c="COMPLETED", d="RUNNING"))
+    _run_stop(monkeypatch, dep, cli, capsys)
+    assert cli.stopped == ["d"]
+
+
+def test_stop_reports_a_failed_stop_and_exits_nonzero(monkeypatch, dep, capsys):
+    cli = FakeCli(_statements(a="RUNNING", b="RUNNING"), fail={"a"})
+    with pytest.raises(SystemExit) as exit_info:
+        _run_stop(monkeypatch, dep, cli, capsys)
+    assert exit_info.value.code == 1
+    assert cli.stopped == ["a", "b"]
+
+
+def _status_rows(monkeypatch, dep, cli, phases):
+    monkeypatch.setattr(stop, "run_cli", cli)
+    monkeypatch.setattr(status, "run_cli", cli)
+    monkeypatch.setattr(setup_rtce, "rtce_topic_phases", lambda k, s, i: phases)
+    monkeypatch.setattr(setup_rtce, "agent_connection_exists", lambda infra: True)
+    (dep.root / "terraform" / "sound-response").mkdir(parents=True)
+    state = {
+        "outputs": {
+            "source_topics": {"value": ["facilities", "crews", "decisions"]},
+            "served_topics": {"value": ["facilities", "crews"]},
+        }
+    }
+    (dep.root / "terraform" / "sound-response" / "terraform.tfstate").write_text(json.dumps(state), encoding="utf-8")
+    return status.collect(dep)
+
+
+def test_status_renders_a_mix(monkeypatch, dep):
+    cli = FakeCli(_statements(a="RUNNING", b="STOPPED", c="FAILED"))
+    rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "FAILED"})
+    text = status.render(rows)
+    assert "✓ environment" in text
+    assert "✓ cluster" in text
+    assert "✓ compute pool" in text
+    assert "✗ source topics     2/3, missing: decisions" in text
+    assert "✗ flink statements  1 RUNNING, 1 STOPPED, 1 FAILED (c)" in text
+    assert "✗ lightning tables  1/2 ACTIVE, not ready: crews (FAILED)" in text
+    assert "✓ RTCE connection" in text
+    assert "? agents" in text and "unknown" in text
+
+
+def test_status_all_green(monkeypatch, dep):
+    cli = FakeCli(_statements(a="RUNNING"))
+    cli.statements = _statements(a="RUNNING")
+    monkeypatch.setattr(FakeCli, "__call__", FakeCli.__call__)
+    rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "ACTIVE"})
+    marks = {label: mark for mark, label, _ in rows}
+    assert marks["flink statements"] == "✓"
+    assert marks["lightning tables"] == "✓"
+
+
+def test_status_issues_only_read_only_subcommands(monkeypatch, dep):
+    cli = FakeCli(_statements(a="RUNNING", b="FAILED"))
+    _status_rows(monkeypatch, dep, cli, {})
+    assert cli.calls
+    for call in cli.calls:
+        assert MUTATING.isdisjoint(call[:4]), call
+        assert call[-3] == "-o" or call[1] in {"describe", "list"} or call[2] in {"describe", "list"}, call
+
+
+def test_entry_points_are_registered():
+    text = (stop.__file__.rsplit("scripts", 1)[0] + "pyproject.toml").replace("\\", "/")
+    content = open(text, encoding="utf-8").read()
+    assert 'stop = "scripts.stop:main"' in content
+    assert 'status = "scripts.status:main"' in content
+    assert sys.version_info >= (3, 10)
