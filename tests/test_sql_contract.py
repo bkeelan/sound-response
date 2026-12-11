@@ -135,7 +135,9 @@ EXEMPT_COLUMNS = {
         for t in ("facilities", "crews", "crew_telemetry", "shelter_inventory", "structure_telemetry")
     },
 }
-ANY_CREATE = re.compile(r"CREATE\s+(?:OR\s+ALTER\s+)?(?:MATERIALIZED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)", re.I)  # noqa: E501
+ANY_CREATE = re.compile(
+    r"CREATE\s+(?:OR\s+ALTER\s+)?(?:MATERIALIZED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)", re.I
+)
 ANY_INSERT = re.compile(r"^INSERT\s+INTO\s+`?(\w+)`?", re.I | re.M)
 UNION_ALL = re.compile(r"\bUNION\s+ALL\b", re.I)
 

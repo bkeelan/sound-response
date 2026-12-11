@@ -195,8 +195,8 @@ def test_compose_file():
         _, _, tag = service["image"].partition(":")
         assert tag and tag != "latest" and not tag.startswith("latest"), service["image"]
         assert service["healthcheck"]["test"]
-    assert services["kafka"]["image"].startswith("apache/kafka:")
-    assert services["schema-registry"]["image"].startswith("confluentinc/cp-schema-registry:")
+    assert services["kafka"]["image"].startswith("docker.io/apache/kafka:")
+    assert services["schema-registry"]["image"].startswith("docker.io/confluentinc/cp-schema-registry:")
     assert "9092:9092" in services["kafka"]["ports"]
     assert "8081:8081" in services["schema-registry"]["ports"]
     # Named volumes only: a bind mount would put broker data in the repo.
