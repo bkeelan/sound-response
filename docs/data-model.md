@@ -18,7 +18,7 @@ Every derived table (`facility_exposure`, `facility_state`, `zone_impact`, the c
 | topic | mode | key | columns |
 |---|---|---|---|
 | `hazard_raw` | append | `event_id` | `payload STRING` (one GeoJSON feature, verbatim), `source`, `fetched_at` |
-| `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes), `headline STRING`, `expires_at` |
+| `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes; NULL when there are none), `headline STRING`, `expires_at` |
 | `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (NWS public-forecast-zone UGC, e.g. `WAZ315` Seattle; verified list in `data/facilities.csv`), `county`, `criticality INT` (1 highest – 3), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
 | `crews` | upsert | `crew_id` | `type` (`STRUCTURAL`, `UTILITY`, `MEDICAL`), `status` (`AVAILABLE`, `EN_ROUTE`, `ON_SITE`), `lat`, `lon`, `home_base`, `assigned_facility_id` (nullable), `as_of` |
 | `crew_telemetry` | append | `crew_id` | `ts`, `lat`, `lon`, `speed_kph`, `heading` — every 5 s while `EN_ROUTE` |

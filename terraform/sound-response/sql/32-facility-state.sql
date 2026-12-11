@@ -22,8 +22,18 @@
 -- source / is_drill follow the top event (DRILL invariant). A facility with no active exposure has no
 -- event, so it is source 'NONE' and is_drill FALSE; the console labels drill state from active rows only.
 -- since is the earliest exposed_at among active exposures (NULL when OK), not the time of the last risk
--- change. updated_at is the processing time of each emission: it is what Lightning readers order by to
--- find a facility's newest version.
+-- change.
+--
+-- updated_at is what Lightning readers order by to find a facility's newest version: the later of the
+-- facility's as_of and the newest Kafka record time ($rowtime) among its exposure rows. Exposure rows are
+-- never deleted (an ended event is upserted to NONE), so that MAX only grows; a Flink sink writes ingestion
+-- time by default, so it is wall-clock time.
+--   Not CURRENT_TIMESTAMP: this table emits updates, and Flink rejects a non-deterministic column in an
+--   updating result because a retraction would not reproduce the value it retracts.
+--   The facility's as_of is safe to mix with record times only because facilities are written once, at the
+--   drill seed, stamped with the drill start (wall time unless --now moves it). Crews and shelters are
+--   different: the drill updates them on its own clock, which runs ahead of wall time at --speed above 1, so
+--   zone_impact (33) reads their $rowtime instead.
 CREATE OR ALTER MATERIALIZED TABLE facility_state (
   `key` STRING NOT NULL,
   `name` STRING,
@@ -57,7 +67,8 @@ WITH worst AS (
       WHEN 'HIGH' THEN CONCAT_WS('|', '2', event_id, COALESCE(kind, ''), source)
       WHEN 'LOW' THEN CONCAT_WS('|', '1', event_id, COALESCE(kind, ''), source)
     END) AS top,
-    MIN(CASE WHEN exposure IN ('HIGH', 'LOW') THEN exposed_at END) AS since
+    MIN(CASE WHEN exposure IN ('HIGH', 'LOW') THEN exposed_at END) AS since,
+    MAX(CAST(`$rowtime` AS TIMESTAMP(3))) AS changed_at
   FROM facility_exposure /*+ OPTIONS('kafka.consumer.isolation-level' = 'read-uncommitted') */
   GROUP BY facility_id
 )
@@ -81,6 +92,10 @@ SELECT
   COALESCE(SPLIT_INDEX(w.top, '|', 3), 'NONE') AS source,
   COALESCE(SPLIT_INDEX(w.top, '|', 3) = 'SIMULATED', FALSE) AS is_drill,
   w.since,
-  CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS updated_at
+  -- GREATEST is NULL if any argument is; the epoch stands in for a side with no time yet.
+  GREATEST(
+    COALESCE(f.as_of, CAST('1970-01-01 00:00:00' AS TIMESTAMP(3))),
+    COALESCE(w.changed_at, CAST('1970-01-01 00:00:00' AS TIMESTAMP(3)))
+  ) AS updated_at
 FROM facilities f
 LEFT JOIN worst w ON f.`key` = w.facility_id;

@@ -86,6 +86,50 @@ resource "confluent_flink_statement" "source" {
   lifecycle { ignore_changes = [properties] }
 }
 
+# --- Catalog waits -----------------------------------------------------------------------
+# A table-creating statement reports COMPLETED (CREATE TABLE) or RUNNING (materialized table) before the
+# Flink catalog can serve the new table, and the provider waits for nothing more; Confluent documents no
+# such delay. A statement that reads the table in that window fails: "Table (or view) '...' does not
+# exist" after a CREATE TABLE, and only "Internal error occurred" after a materialized table, with SQL
+# that succeeds once the table has existed for a while. Each wait pauses once after the tables it follows
+# are (re)created; replacing only a downstream statement does not re-run it. Python through uv, not
+# `sleep`, so it also runs under Windows' cmd. 60 s has worked after the source tables; it is a guess,
+# not a measured bound.
+resource "terraform_data" "catalog_wait" {
+  triggers_replace = [for s in confluent_flink_statement.source : s.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "terraform_data" "facility_exposure_wait" {
+  triggers_replace = [confluent_flink_statement.facility_exposure.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "terraform_data" "facility_state_wait" {
+  triggers_replace = [confluent_flink_statement.facility_state.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+# Lightning has the same lag: enabling it on a materialized table seconds after the statement reports
+# RUNNING ends in provisioning phase FAILED with no error message, while tables that had existed for a
+# minute or more were enabled in the same apply.
+resource "terraform_data" "zone_impact_wait" {
+  triggers_replace = [confluent_flink_statement.zone_impact.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
 # --- Real hazards: hazard_raw -> hazard_events (long-running INSERT) --------------------
 resource "confluent_flink_statement" "hazard_events_from_raw" {
   organization { id = data.confluent_organization.main.id }
@@ -103,12 +147,16 @@ resource "confluent_flink_statement" "hazard_events_from_raw" {
   properties     = local.sql_props
   lifecycle { ignore_changes = [properties] }
 
-  depends_on = [confluent_flink_statement.source]
+  depends_on = [confluent_flink_statement.source, terraform_data.catalog_wait]
 }
 
 # --- Facility exposure (MATERIALIZED TABLE) ----------------------------------------------
-# Reads hazard_events and facilities only, so it does not wait for the INSERT above: the drill
-# writes hazard_events directly. No sql.state-ttl in sql_props on purpose (see the file).
+# Reads hazard_events and facilities only, but still waits for the INSERT above. A source table's
+# CREATE reports COMPLETED before the Flink catalog can resolve the table, so a statement submitted
+# right after it can fail with "Table (or view) 'hazard_events' does not exist". The INSERT writes
+# hazard_events, so it only reaches RUNNING once the catalog sees that table. The cost: a broken
+# INSERT also holds back this table, although the drill writes hazard_events directly.
+# No sql.state-ttl in sql_props on purpose (see the file).
 resource "confluent_flink_statement" "facility_exposure" {
   organization { id = data.confluent_organization.main.id }
   environment { id = local.core.confluent_environment_id }
@@ -125,7 +173,7 @@ resource "confluent_flink_statement" "facility_exposure" {
   properties     = local.sql_props
   lifecycle { ignore_changes = [properties] }
 
-  depends_on = [confluent_flink_statement.source]
+  depends_on = [confluent_flink_statement.source, confluent_flink_statement.hazard_events_from_raw]
 }
 
 # --- Per-facility risk (MATERIALIZED TABLE) ----------------------------------------------
@@ -145,7 +193,7 @@ resource "confluent_flink_statement" "facility_state" {
   properties     = local.sql_props
   lifecycle { ignore_changes = [properties] }
 
-  depends_on = [confluent_flink_statement.facility_exposure]
+  depends_on = [confluent_flink_statement.facility_exposure, terraform_data.facility_exposure_wait]
 }
 
 # --- Per-zone rollup (MATERIALIZED TABLE) ------------------------------------------------
@@ -165,7 +213,7 @@ resource "confluent_flink_statement" "zone_impact" {
   properties     = local.sql_props
   lifecycle { ignore_changes = [properties] }
 
-  depends_on = [confluent_flink_statement.facility_state]
+  depends_on = [confluent_flink_statement.facility_state, terraform_data.facility_state_wait]
 }
 
 # --- Lightning Tables -------------------------------------------------------
@@ -190,5 +238,6 @@ resource "confluent_rtce_topic" "served" {
     confluent_flink_statement.source,
     confluent_flink_statement.facility_state,
     confluent_flink_statement.zone_impact,
+    terraform_data.zone_impact_wait,
   ]
 }

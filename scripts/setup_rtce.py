@@ -874,7 +874,7 @@ NEWEST_FIRST: dict[str, str] = {
     "shelter_inventory": "as_of",
     "crews": "as_of",
     "facilities": "as_of",
-    # Materialized tables have no as_of; updated_at is the processing time of each emission.
+    # Materialized tables have no as_of; updated_at is the newest input time behind each row (sql/32, sql/33).
     "facility_state": "updated_at",
     "zone_impact": "updated_at",
 }

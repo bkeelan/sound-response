@@ -18,6 +18,10 @@
 --
 -- Timestamps assume the session time zone is UTC (the Flink default; sql.local-time-zone). USGS time is epoch
 -- milliseconds; NWS times are ISO-8601 with an offset, so the format string carries XXX.
+--
+-- A row with no zones carries nws_zones NULL, not an empty array: Flink rejects the empty constructor
+-- `ARRAY[]` ("Require at least 1 argument"). facility_exposure (31) filters NULL nws_zones out before it
+-- UNNESTs them.
 INSERT INTO hazard_events
 WITH parsed AS (
   SELECT
@@ -80,7 +84,7 @@ SELECT
     WHEN magnitude >= 4.0 THEN 'Moderate'
     ELSE 'Minor'
   END AS severity,
-  CAST(ARRAY[] AS ARRAY<STRING>) AS nws_zones,
+  CAST(NULL AS ARRAY<STRING>) AS nws_zones,
   place AS headline,
   CAST(TO_TIMESTAMP_LTZ(time_ms + 3600000, 3) AS TIMESTAMP(3)) AS expires_at
 FROM quakes
@@ -96,7 +100,7 @@ SELECT
   CAST(NULL AS DOUBLE) AS magnitude,
   CAST(NULL AS DOUBLE) AS depth_km,
   severity,
-  COALESCE(ugc, CAST(ARRAY[] AS ARRAY<STRING>)) AS nws_zones,
+  ugc AS nws_zones,
   COALESCE(headline, event_name) AS headline,
   CAST(expires_at AS TIMESTAMP(3)) AS expires_at
 FROM alerts
@@ -112,7 +116,7 @@ SELECT
   CAST(NULL AS DOUBLE) AS magnitude,
   CAST(NULL AS DOUBLE) AS depth_km,
   CAST('EXPIRED' AS STRING) AS severity,
-  CAST(ARRAY[] AS ARRAY<STRING>) AS nws_zones,
+  CAST(NULL AS ARRAY<STRING>) AS nws_zones,
   CAST(NULL AS STRING) AS headline,
   fetched_at AS expires_at
 FROM parsed

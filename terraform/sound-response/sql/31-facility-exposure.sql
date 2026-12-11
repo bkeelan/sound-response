@@ -67,6 +67,14 @@ WITH live AS (
   FROM hazard_events
   WHERE COALESCE(severity, '') <> 'EXPIRED'
 ),
+-- Only weather alerts with zones reach UNNEST: hazard_events (30) carries nws_zones NULL for quakes, expiry
+-- rows and zone-less alerts, and Flink's docs show UNNEST of an empty array yields no rows but say nothing
+-- about a NULL one. Filtering first keeps that case out of this long-running statement entirely.
+alerts AS (
+  SELECT *
+  FROM live
+  WHERE kind = 'WEATHER_ALERT' AND nws_zones IS NOT NULL
+),
 ended AS (
   SELECT DISTINCT `key` AS event_id
   FROM hazard_events
@@ -101,10 +109,9 @@ candidates AS (
     l.event_id, f.`key` AS facility_id, l.kind, l.source, l.is_drill,
     CAST(NULL AS DOUBLE) AS distance_km, l.exposed_at, l.expires_at,
     CASE WHEN l.severity IN ('Extreme', 'Severe') THEN 'HIGH' ELSE 'LOW' END AS base_exposure
-  FROM live l
+  FROM alerts l
   CROSS JOIN UNNEST(l.nws_zones) AS z(zone)
   JOIN facilities f ON f.nws_zone = z.zone
-  WHERE l.kind = 'WEATHER_ALERT'
 )
 SELECT
   CONCAT(c.facility_id, '>', c.event_id) AS `key`,
