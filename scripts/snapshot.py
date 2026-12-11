@@ -4,7 +4,8 @@ Run:
     uv run snapshot tmp/snap-t3m30          # during a cloud drill; then: uv run console --fake tmp/snap-t3m30
 
 Each table is read with the exact query the console sends, so the fake serves the same rows the live console
-showed. Only the Global API key in credentials.env is needed; nothing is written to Kafka.
+showed. It reads with the Global API key in credentials.env and the deployment's ids from terraform/core state
+(prompted for when there is none), as `uv run console` does; nothing is written to Kafka.
 """
 
 from __future__ import annotations
@@ -15,11 +16,14 @@ import sys
 from pathlib import Path
 
 from scripts.console import LATEST_BY
-from scripts.lightning_client import MAX_ROWS, LightningClient, LightningError, TableNotFound, select
+from scripts.lightning_client import MAX_ROWS, LightningClient, LightningError, TableNotFound, dedupe_latest, select
 
 # Every table the console reads and the column it orders by (console.py `rows()` callers); a table the console adds
 # must be added here or the replay shows it empty.
 READ_ORDER = {**LATEST_BY, "hazard_events": "occurred_at", "crew_telemetry": "ts"}
+# Tables the console shows several rows per key from (a crew's last two positions); every other table it collapses
+# to one row per key.
+TRAIL_TABLES = {"crew_telemetry"}
 
 
 def live_lightning() -> LightningClient:
@@ -41,32 +45,44 @@ def live_lightning() -> LightningClient:
 def capture(lightning) -> dict[str, list[dict] | None]:
     """Rows per table, newest first; None for a table with no Lightning Table yet (dispatches before the agents).
 
-    Reads every table before anything is written, so a failed query leaves the directory untouched rather than
-    mixing two moments of the drill.
+    Each key keeps only the row the console's own `dedupe_latest` picks from the same rows, so a replay holds one
+    candidate per key and shows the live winner whatever tie rule the fake applies.
     """
     found: dict[str, list[dict] | None] = {}
     for table, column in READ_ORDER.items():
         try:
-            found[table] = lightning.query(select(table, (), (column, "DESC"), MAX_ROWS))
+            rows = lightning.query(select(table, (), (column, "DESC"), MAX_ROWS))
         except TableNotFound:
             found[table] = None
+            continue
+        found[table] = rows if table in TRAIL_TABLES else dedupe_latest(rows, "key", column)
     return found
 
 
 def write(directory: Path, found: dict[str, list[dict] | None]) -> None:
+    """Writes every file beside its target first and swaps them in only once all are written, so a failure leaves
+    the previous capture whole rather than mixing two moments of the drill."""
     directory.mkdir(parents=True, exist_ok=True)
+    staged = []
     for table, rows in found.items():
-        path = directory / f"{table}.jsonl"
         if rows is None:
-            # A file left from an earlier capture would bring back a table that did not exist at this one.
-            path.unlink(missing_ok=True)
             continue
-        with path.open("w", encoding="utf-8", newline="\n") as handle:
-            # Oldest first, like an appended topic: FakeLightning takes a later line as the newer version when two
-            # rows tie on the order column, so this keeps the live tie order on replay.
+        path = directory / f"{table}.jsonl"
+        temp = path.with_name(path.name + ".tmp")
+        with temp.open("w", encoding="utf-8", newline="\n") as handle:
+            # Oldest first, like an appended topic. Rows of different keys that tie on the order column replay in
+            # live order only if FakeLightning lists the later line first on a DESC tie; which row each key shows
+            # does not depend on that, since capture() keeps one per key.
             for row in reversed(rows):
                 value = {k: v for k, v in row.items() if k != "key"}
                 handle.write(json.dumps({"key": row.get("key"), "value": value}, default=str) + "\n")
+        staged.append((temp, path))
+    for temp, path in staged:
+        temp.replace(path)
+    for table, rows in found.items():
+        if rows is None:
+            # A file left from an earlier capture would bring back a table that did not exist at this one.
+            (directory / f"{table}.jsonl").unlink(missing_ok=True)
 
 
 def main(argv: list[str] | None = None) -> int:

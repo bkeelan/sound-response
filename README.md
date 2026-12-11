@@ -122,11 +122,11 @@ The same commands work in Windows PowerShell. Without `--fake`, `uv run console`
 The dry run has no Flink, so every facility shows OK. To work on the console offline with real risk colors, zone counts and cards, save the deployed Lightning Tables during a cloud drill and replay them later:
 
 ```bash
-uv run snapshot tmp/snap-t3m30           # needs only the Global API key in credentials.env
+uv run snapshot tmp/snap-t3m30           # Global API key + deployment ids, as uv run console
 uv run console --fake tmp/snap-t3m30
 ```
 
-The same commands work in Windows PowerShell. `snapshot` sends the same queries the console sends and writes one `<table>.jsonl` per table, so the replay shows what the live console showed at that moment. Taking one at T+3:30, T+10:30, T+16 and T+40 of a drill covers the HIGH, re-plan and expiry states.
+The same commands work in Windows PowerShell. `snapshot` reads like `uv run console` does, with the Global API key from `credentials.env` and the deployment's ids from the Terraform state, and writes nothing to Kafka. It sends the same queries the console sends and writes one `<table>.jsonl` per table, so the replay shows what the live console showed at that moment. Use a new directory for each capture. Taking one at T+3:30, T+10:30, T+16 and T+40 of a drill covers the HIGH, re-plan and expiry states.
 
 ## Test the producers locally
 
