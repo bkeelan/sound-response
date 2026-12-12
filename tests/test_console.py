@@ -235,3 +235,63 @@ def test_dispatch_tie_resolves_by_status_whatever_order_lightning_returns(tmp_pa
     c = TestClient(create_app(_OldestFirstOnTies(), FakeSink(tmp_path)))
     [row] = c.get("/api/dispatches").json()
     assert row["status"] == "SUPERSEDED"
+
+
+# What Flink registers for `decisions` (sql/27-source-decisions.sql: decided_at TIMESTAMP(3), is_drill NOT NULL):
+# a nullable local-timestamp-millis long, not the timestamp-millis the inline producer schema uses.
+REGISTERED_DECISIONS = {
+    "type": "record",
+    "name": "decisions",
+    "fields": [
+        {"name": "key", "type": "string"},
+        {"name": "decided_at", "type": ["null", {"type": "long", "logicalType": "local-timestamp-millis"}]},
+        {"name": "action", "type": ["null", "string"]},
+        {"name": "crew_id", "type": ["null", "string"]},
+        {"name": "facility_id", "type": ["null", "string"]},
+        {"name": "is_drill", "type": "boolean"},
+    ],
+}
+
+
+class RecordingSink:
+    def __init__(self):
+        self.sent = []
+
+    def publish(self, topic, key, value):
+        self.sent.append((topic, key, value))
+
+    def flush(self):
+        pass
+
+
+def test_decision_value_serializes_against_the_registered_schema(tmp_path):
+    import io
+
+    import fastavro
+
+    sink = RecordingSink()
+    client = TestClient(create_app(FakeLightning(tmp_path), sink))
+    body = {"action": "accept", "crew_id": "C-01", "facility_id": "F-001", "dispatch_id": "d1", "is_drill": True}
+    r = client.post("/api/decisions", json=body)
+    assert r.status_code == 200 and r.json()["decided_at"].endswith("Z")
+    [(_, key, value)] = sink.sent
+    parsed = fastavro.parse_schema(REGISTERED_DECISIONS)
+    fastavro.schemaless_writer(io.BytesIO(), parsed, {"key": key, **value})
+    # The old string value is what the live 502 was about; keep proving the schema rejects it.
+    with pytest.raises(ValueError, match="do not match"):
+        fastavro.schemaless_writer(
+            io.BytesIO(), parsed, {"key": key, **value, "decided_at": "2026-12-12T05:57:59.179Z"}
+        )
+
+
+def test_failed_publish_is_logged_and_still_502(caplog, tmp_path):
+    class BrokenSink(RecordingSink):
+        def publish(self, topic, key, value):
+            raise RuntimeError("broker down")
+
+    client = TestClient(create_app(FakeLightning(tmp_path), BrokenSink()))
+    body = {"action": "accept", "crew_id": "C-01", "facility_id": "F-001", "dispatch_id": "d1", "is_drill": True}
+    with caplog.at_level("WARNING", logger="uvicorn.error"):
+        r = client.post("/api/decisions", json=body)
+    assert r.status_code == 502 and "broker down" in r.json()["detail"]
+    assert any(rec.exc_info for rec in caplog.records)

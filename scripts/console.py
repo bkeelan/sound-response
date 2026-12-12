@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 import threading
 from datetime import datetime, timezone
@@ -33,7 +34,9 @@ from scripts.lightning_client import (
     dedupe_latest,
     select,
 )
+from scripts.producer import _json_default
 
+log = logging.getLogger("uvicorn.error")  # uvicorn's handler, so it shows at log_level warning without extra setup
 STATIC = Path(__file__).parent / "static"
 # Lightning returns every upsert version newest-first by these columns (data-model.md: updated_at on the state tables).
 LATEST_BY = {
@@ -65,15 +68,17 @@ class FakeSink:
 
     def publish(self, topic: str, key: str, value: dict) -> None:
         with self._lock, self.path.open("a", encoding="utf-8", newline="\n") as handle:
-            handle.write(json.dumps({"key": key, "value": value}) + "\n")
+            handle.write(json.dumps({"key": key, "value": value}, default=_json_default) + "\n")
 
     def flush(self) -> None:
         pass
 
 
-def _stamp() -> str:
-    now = datetime.now(timezone.utc)
-    return now.strftime("%Y-%m-%dT%H:%M:%S.") + f"{now.microsecond // 1000:03d}Z"
+def _stamp() -> datetime:
+    # A datetime, not a string: the registered `decisions` schema types decided_at as a timestamp long and Avro
+    # rejects an ISO string. producer.py's drill rows pass datetimes the same way; _json_default renders them as
+    # the same ISO text for the dry-run file and the HTTP response.
+    return datetime.now(timezone.utc)
 
 
 def _facility_id(row: dict) -> dict:
@@ -128,6 +133,7 @@ def create_app(lightning, sink) -> FastAPI:
                 429, str(exc), headers={"Retry-After": exc.retry_after} if exc.retry_after else None
             ) from exc
         except LightningError as exc:
+            log.exception("Lightning read of %s failed", table)
             raise HTTPException(502, str(exc)) from exc
 
     def latest(table, **kw):
@@ -202,8 +208,9 @@ def create_app(lightning, sink) -> FastAPI:
             sink.publish("decisions", body.dispatch_id, value)
             sink.flush()
         except Exception as exc:  # Kafka and file errors alike: the operator needs to see it, not a stack trace
+            log.exception("could not record the decision for %s", body.dispatch_id)
             raise HTTPException(502, f"could not record the decision: {exc}") from exc
-        return {"dispatch_id": body.dispatch_id, **value}
+        return {"dispatch_id": body.dispatch_id, **json.loads(json.dumps(value, default=_json_default))}
 
     @app.get("/")
     def index():

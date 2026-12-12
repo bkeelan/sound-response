@@ -54,6 +54,14 @@ In a terminal of its own, leave this running (one poll a minute):
 uv run hazard-ingest
 ```
 
+To keep a log of a terminal, pipe it through `tee` (`mkdir -p tmp/logs` first). `tmp/` is gitignored, so the logs stay out of commits:
+
+```shell
+uv run hazard-ingest 2>&1 | tee tmp/logs/hazard-ingest.log
+```
+
+In PowerShell: `New-Item -ItemType Directory -Force tmp\logs`, then `uv run hazard-ingest 2>&1 | Tee-Object -FilePath tmp\logs\hazard-ingest.log`. Do the same for the console and the drill below. The console prints a failed Lightning read or a failed decision (the HTTP 502 the browser shows) with its traceback, so the log is where to look when a click fails.
+
 If an earlier drill ran against this deployment, run `uv run drill --drill --reset` first. Leftover drill rows change the counts. After a reset, the facilities are gone and `/api/state` returns nothing until the next seed.
 
 The expected counts in section 5 assume no real alert or quake touches the fictional facilities. To check before T+0, seed the world without the drill, wait two minutes for Flink and Lightning, then start the console (step 4) and run the checks in section 6:
@@ -69,13 +77,13 @@ You want 120 facilities OK and every zone at 0 / 0 / 0. If a real hazard is live
 Second terminal, the console. Leave it open at <http://127.0.0.1:8000>:
 
 ```shell
-uv run console
+uv run console 2>&1 | tee tmp/logs/console.log
 ```
 
 Third terminal, the drill at real time (40 minutes):
 
 ```shell
-uv run drill --drill --auto-accept
+uv run drill --drill --auto-accept 2>&1 | tee tmp/logs/drill.log
 ```
 
 Start the drill only after the agents' `dispatches` Lightning Table is ACTIVE. At startup, `--auto-accept` checks once that it can read that table. If it can't, crews follow the nearest-crew rule for the whole run and ignore the agents' dispatch cards. So the startup output must not contain `cannot read dispatches`. If it does, press Ctrl-C, run `uv run drill --drill --reset`, and start again once the table is ACTIVE.
