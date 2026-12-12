@@ -52,7 +52,7 @@ def client(drill_dir):
 
 
 def test_drill_is_active_after_the_quake(client):
-    assert client.get("/api/drill").json() == {"active": True}
+    assert client.get("/api/drill").json() == {"active": True, "fake": False}
 
 
 def test_hazards_carry_source_and_is_drill(client):
@@ -64,7 +64,7 @@ def test_hazards_carry_source_and_is_drill(client):
 def test_drill_inactive_once_every_hazard_expired(tmp_path):
     dry_run(tmp_path)  # the full 40 minutes ends with EXPIRED rows for both quakes
     c = TestClient(create_app(CachedLightning(FakeLightning(tmp_path), ttl=0), FakeSink(tmp_path)))
-    assert c.get("/api/drill").json() == {"active": False}
+    assert c.get("/api/drill").json() == {"active": False, "fake": False}
     assert c.get("/api/hazards").json() == []
 
 
@@ -81,7 +81,7 @@ def test_crews_and_shelters_return_latest_per_key(client):
 
 
 def test_missing_tables_return_empty_lists(client):
-    for path in ("dispatches", "sitreps", "zones"):
+    for path in ("dispatches", "zones"):
         r = client.get(f"/api/{path}")
         assert (r.status_code, r.json()) == (200, [])
 
@@ -123,7 +123,7 @@ def _flagged_client(tmp_path, *, drill_hazard):
 
 def test_drill_flag_is_set_for_drill_rows_and_clear_for_real_ones(tmp_path):
     c = _flagged_client(tmp_path, drill_hazard=True)
-    assert c.get("/api/drill").json() == {"active": True}  # drives the DRILL banner
+    assert c.get("/api/drill").json() == {"active": True, "fake": False}  # drives the DRILL banner
     assert [h["is_drill"] for h in c.get("/api/hazards").json()] == [True]
     # The per-row DRILL chip reads is_drill straight from these rows.
     assert {r["facility_id"]: r["is_drill"] for r in c.get("/api/state").json()} == {"F-1": True, "F-2": False}
@@ -131,7 +131,7 @@ def test_drill_flag_is_set_for_drill_rows_and_clear_for_real_ones(tmp_path):
 
 def test_no_drill_banner_for_real_only_hazards(tmp_path):
     c = _flagged_client(tmp_path, drill_hazard=False)
-    assert c.get("/api/drill").json() == {"active": False}
+    assert c.get("/api/drill").json() == {"active": False, "fake": False}
     assert [h["is_drill"] for h in c.get("/api/hazards").json()] == [False]
 
 
@@ -295,3 +295,58 @@ def test_failed_publish_is_logged_and_still_502(caplog, tmp_path):
         r = client.post("/api/decisions", json=body)
     assert r.status_code == 502 and "broker down" in r.json()["detail"]
     assert any(rec.exc_info for rec in caplog.records)
+
+
+def test_fake_flag_and_decisions_stay_out_of_the_replay_directory(drill_dir, tmp_path):
+    sink_dir = tmp_path / "decisions"
+    c = TestClient(create_app(CachedLightning(FakeLightning(drill_dir), ttl=0), FakeSink(sink_dir), fake=True))
+    assert c.get("/api/drill").json()["fake"] is True
+    body = {
+        "action": "accept",
+        "crew_id": "C-01",
+        "facility_id": "F-001",
+        "dispatch_id": "F-001>Q1-O1",
+        "is_drill": True,
+    }
+    assert c.post("/api/decisions", json=body).status_code == 200
+    assert (sink_dir / "decisions.jsonl").exists() and not (drill_dir / "decisions.jsonl").exists()
+
+
+def test_main_fake_writes_decisions_under_the_repo_tmp_not_the_replay_directory(drill_dir, tmp_path, monkeypatch):
+    """The real --fake wiring: main() chooses the sink, so build_app-level tests cannot see it."""
+    import shutil
+
+    import uvicorn
+
+    from scripts import console, local_port
+
+    replay = tmp_path / "replay"
+    shutil.copytree(drill_dir, replay)
+    repo_tmp = tmp_path / "repo-tmp"
+    captured = {}
+    monkeypatch.setattr(console, "REPO_TMP", repo_tmp)
+    monkeypatch.setattr(console.local_kafka, "enabled", lambda local: False)
+    monkeypatch.setattr(local_port, "ensure_port_free", lambda *a, **k: None)
+    monkeypatch.setattr(uvicorn, "run", lambda app, **k: captured.update(app=app))
+    assert console.main(["--fake", str(replay)]) == 0
+    client = TestClient(captured["app"])
+    assert client.get("/api/drill").json()["fake"] is True
+    body = {
+        "action": "accept",
+        "crew_id": "C-01",
+        "facility_id": "F-001",
+        "dispatch_id": "F-001>Q1-O1",
+        "is_drill": True,
+    }
+    assert client.post("/api/decisions", json=body).status_code == 200
+    assert (repo_tmp / "decisions.jsonl").read_text(encoding="utf-8").count("F-001>Q1-O1") == 1
+    assert not (replay / "decisions.jsonl").exists()
+
+
+def test_drill_stays_active_while_drill_cards_remain_after_the_hazard_is_gone(tmp_path):
+    c = _flagged_client(tmp_path, drill_hazard=False)  # only a real hazard is active
+    assert c.get("/api/drill").json()["active"] is False
+    offer = {"facility_id": "F-1", "event_id": "Q1", "option_n": 1, "crew_id": "C-01", "status": "OFFERED"}
+    offer |= {"is_drill": True, "recommended_at": "2026-01-15T18:03:30.000Z"}
+    _write_rows(tmp_path, "dispatches", [("F-1>Q1-O1", offer)])
+    assert c.get("/api/drill").json()["active"] is True

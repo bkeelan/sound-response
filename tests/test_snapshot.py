@@ -11,7 +11,7 @@ from scripts import console, drill, snapshot
 from scripts.console import FakeSink, create_app
 from scripts.lightning_client import CachedLightning, FakeLightning, LightningError, TableNotFound
 
-ENDPOINTS = ("state", "zones", "hazards", "drill", "crews", "shelters", "dispatches", "sitreps")
+ENDPOINTS = ("state", "zones", "hazards", "drill", "crews", "shelters", "dispatches")
 
 
 @pytest.fixture(scope="module")

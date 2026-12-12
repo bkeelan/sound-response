@@ -43,3 +43,4 @@ tmp/
 
 # Local drill/ingest state and dry-run output live under tmp/ (ignored above); never write them elsewhere.
 # Provider lock files are committed on purpose: they pin provider hashes against a substituted release.
+data/drill-replay/decisions.jsonl

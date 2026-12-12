@@ -11,10 +11,14 @@ const FACILITY_TYPES = { SUBSTATION: "Substation", PUMP_STATION: "Pump station",
 const CREW_TYPES = { STRUCTURAL: "Structural crew", UTILITY: "Utility crew", MEDICAL: "Medical crew" };
 // Only zones whose area the repo itself establishes (docs/data-model.md, the drill's epicenters); the facility seed
 // mixes counties inside one zone code, so an unlisted code is shown alone rather than guessed.
+const RISK_RADIUS = { OK: 5, WATCH: 7, HIGH: 10 }; // size carries risk as well as colour
 const ZONE_AREAS = { WAZ315: "Seattle area", WAZ316: "Tacoma area", WAZ317: "Olympia area" };
 const OPEN_STATUSES = ["OFFERED", "ACCEPTED"];
 
-const map = L.map("map").setView([47.45, -122.45], 9);
+// Read when used, not once: the setting can change while the page is open.
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const map = L.map("map", { zoomAnimation: !reducedMotion(), fadeAnimation: !reducedMotion(),
+  markerZoomAnimation: !reducedMotion() }).setView([47.45, -122.45], 9);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
 // Facility markers get their own pane above the overlay pane: a hazard ring or shelter ring is drawn after them and
@@ -30,16 +34,27 @@ function fillPanel(node, items, emptyText) {
   node.replaceChildren(...(items.length ? items : [el("div", emptyText, "empty")]));
 }
 const words = (code) => String(code ?? "").toLowerCase().replace(/_/g, " ");
-const zoneLabel = (z) => ZONE_AREAS[z] ? `${ZONE_AREAS[z]} (${z})` : z;
+const zoneLabel = (z) => ZONE_AREAS[z] ? `${ZONE_AREAS[z]} (${z})` : `Other area (${z})`;
 // Lightning timestamps are UTC without a zone suffix ("2026-12-12 01:59:43.000000"); the drill's tests use "...Z".
 function ms(t) {
   if (!t) return NaN;
   const s = String(t).replace(" ", "T");
   return Date.parse(/Z$|[+-]\d\d:\d\d$/.test(s) ? s : s + "Z");
 }
+// Display only: the agent's reply keeps raw ids and "criticality-N"; the data is untouched.
+function readableReason(text) {
+  return String(text || "")
+    // Not preceded by a word character or "-" (so "X-S-1" is left alone) and skipped when the agent already wrote
+    // "Name (S-1)", which would otherwise render as "Name (Name (S-1))". An unknown id stays raw.
+    .replace(/(?<![\w-])S-\d+\b/g, (id, at, whole) => (whole[at - 1] === "(" && whole[at + id.length] === ")") || !lookup.shelters.has(id)
+      ? id : `${lookup.shelters.get(id).name} (${id})`)
+    .replace(/\bcriticality-([123])\b/gi, (m, n) => PRIORITY_WORDS[n]);
+}
+// When the hazard row is gone (an expired drill event), the id still says which event: "DRILL-QUAKE-1" -> "Quake 1".
+const eventLabel = (id) => { const t = String(id).replace(/^DRILL-/, "").replace(/[-_]+/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const clock = (t) => new Date(t).toISOString().slice(11, 19) + " UTC";
 // Name lookups refreshed every poll, so cards and tooltips read as names rather than IDs.
-const lookup = { facilities: new Map(), shelters: new Map(), crews: new Map() };
+const lookup = { facilities: new Map(), shelters: new Map(), crews: new Map(), hazards: new Map() };
 const facilityName = (id) => lookup.facilities.get(id)?.name || id;
 function drillTag(row) { return row.is_drill ? [" ", el("span", "DRILL", "drill-tag")] : []; }
 
@@ -47,7 +62,7 @@ function drawFacilities(rows) {
   layers.facilities.clearLayers();
   lookup.facilities = new Map(rows.map((f) => [f.facility_id, f]));
   for (const f of rows) {
-    const m = L.circleMarker([f.lat, f.lon], { radius: f.risk === "HIGH" ? 9 : 6, color: "#fff", weight: 1,
+    const m = L.circleMarker([f.lat, f.lon], { radius: RISK_RADIUS[f.risk] || 5, color: "#fff", weight: 1,
       fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9, pane: "facilities" });
     m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
     m.on("click", () => pinFacility(f.facility_id));
@@ -66,7 +81,9 @@ function drawHazards(rows) {
     const circle = L.circle([h.lat, h.lon], { radius: km * 1000, color: simulated ? "#6a1b9a" : "#c62828",
       weight: 2, dashArray: simulated ? "8 6" : null, fillColor: simulated ? "#6a1b9a" : "#c62828",
       fillOpacity: simulated ? 0.08 : 0.2 });
-    circle.bindTooltip(`${simulated ? "DRILL: " : ""}${h.headline || h.kind}`);
+    // The drill writes its own "DRILL: " headlines; prefix only the ones that lack it.
+    const label = h.headline || h.kind;
+    circle.bindTooltip(simulated && !label.startsWith("DRILL") ? `DRILL: ${label}` : label);
     circle.addTo(layers.hazards);
     // On the ring's north edge, not its centre, where it would sit on top of the facility markers it exposes.
     if (simulated) L.marker([h.lat + km / 111.32, h.lon], { interactive: false,
@@ -77,20 +94,43 @@ function drawHazards(rows) {
 // A route line per crew buries the map in long crossing dashes, so only the card under the pointer (or pinned by a
 // click on the card or its marker) draws lines. Most cards are still awaiting a decision and have no assigned crew, so
 // the facility is always ringed and each crew on offer gets a line of its own style; a card must never look inert.
-const focus = { hover: null, pinned: null };
+const focus = { hover: null, pinned: null, card: null }; // pinned: facility id (map), card: card key (which card is lit)
 let focusRing = null, ringFor = null;
 const offeredAt = new Map(); // facility_id -> crew_ids with an open offer there, rebuilt with the cards
-function setPinned(fid) {
+// Pins by card, not facility: a facility can have a card per event, and only the one clicked is lit. The map fit and
+// the lines are per facility. Called by a card, its button, a marker or Esc; never by hover or a poll.
+function setPinned(fid, key = null) {
   focus.pinned = fid;
-  for (const c of document.querySelectorAll("#dispatches .card[data-facility]")) c.classList.toggle("pinned", c.dataset.facility === fid);
+  focus.card = fid ? key : null;
+  for (const c of document.querySelectorAll("#dispatches .card[data-facility]")) {
+    const on = !!focus.card && c.dataset.card === focus.card;
+    c.classList.toggle("pinned", on);
+    c.querySelector(".pin-btn")?.setAttribute("aria-pressed", String(on));
+  }
+  if (fid) fitFocus(fid);
 }
+// Once per pin action, never from a poll: a refit on refresh would fight the operator's own panning, and hover must
+// not move the map. Unpinning leaves the view where it is. The map element is already only the area beside the side
+// panel, so no extra padding for it; the larger bottom padding keeps the Legend control from covering a point.
+// maxZoom stops a facility with a single crew nearby from filling the screen.
+function fitFocus(fid) {
+  const f = lookup.facilities.get(fid);
+  if (!f) return;
+  const points = [[f.lat, f.lon]];
+  for (const [id, e] of crewMarkers) if (e.fid === fid || offeredAt.get(fid)?.includes(id)) points.push(e.marker.getLatLng());
+  map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [60, 60], paddingBottomRight: [60, 90], maxZoom: 14,
+    animate: !reducedMotion() });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !e.defaultPrevented && focus.pinned && !e.target.closest?.("input, select, textarea")) setPinned(null);
+});
 // A facility without a card keeps its tooltip and nothing else. The card is found in the DOM, not in the data, so
 // "has a card" means what the operator can see.
 function pinFacility(fid) {
   const card = [...document.querySelectorAll("#dispatches .card[data-facility]")].find((c) => c.dataset.facility === fid);
   if (!card) return;
-  setPinned(fid);
-  card.scrollIntoView({ block: "nearest" });
+  setPinned(fid, card.dataset.card);
+  card.scrollIntoView({ block: "center" });
 }
 const crewMarkers = new Map(); // crew_id -> {marker, route, target, fid, p, v, at}
 function drawCrews(rows) {
@@ -106,7 +146,7 @@ function drawCrews(rows) {
     }
     let entry = crewMarkers.get(c.crew_id);
     if (!entry) {
-      const marker = L.marker([here.lat, here.lon], { icon: L.divIcon({ className: "", html: '<div class="crew-icon"></div>', iconSize: [14, 14] }) });
+      const marker = L.marker([here.lat, here.lon], { keyboard: false, icon: L.divIcon({ className: "", html: '<div class="crew-icon"></div>', iconSize: [14, 14] }) });
       marker.addTo(layers.crews);
       entry = { marker };
       crewMarkers.set(c.crew_id, entry);
@@ -185,12 +225,13 @@ function groupDispatches(rows) {
   }
   const list = [...groups.values()];
   for (const g of list) {
-    g.rows.sort((x, y) => (x.option_n ?? 0) - (y.option_n ?? 0));
+    // Live options first, withdrawn ones after, so the current plan is what the card opens with.
+    g.rows.sort((x, y) => ((x.status === "SUPERSEDED") - (y.status === "SUPERSEDED")) || (x.option_n ?? 0) - (y.option_n ?? 0));
     g.open = g.rows.some((d) => OPEN_STATUSES.includes(d.status));
     g.handled = g.rows.some((d) => d.status !== "SUPERSEDED" && crewWorking(d));
     g.rank = !g.open ? 2 : g.handled ? 1 : 0;
     g.criticality = lookup.facilities.get(g.facility_id)?.criticality ?? 99;
-    const lead = g.rows.find((d) => d.option_n === 1) || g.rows[0];
+    const lead = g.rows.find((d) => d.option_n === 1 && d.status !== "SUPERSEDED") || g.rows[0];
     g.eta = lead.eta_min ?? Infinity;
     g.first = Math.min(...g.rows.map((d) => ms(d.recommended_at)).filter((t) => !isNaN(t)), Infinity);
   }
@@ -203,13 +244,22 @@ function crewWorking(d) {
   return !!c && c.status !== "AVAILABLE" && c.assigned_facility_id === d.facility_id;
 }
 
-// Survives the 5 s redraw, which rebuilds every card. Nothing reads the decisions topic yet, so "sent" is as far as it goes.
+// Survives the 5 s redraw, which rebuilds every card.
 const decided = new Map(); // dispatch_id -> action
+function announce(text) { $("announce").textContent = text; }
 async function decide(d, action) {
-  const r = await fetch("/api/decisions", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, dispatch_id: d.dispatch_id, crew_id: d.crew_id, facility_id: d.facility_id, is_drill: !!d.is_drill }) });
-  if (r.ok) { decided.set(d.dispatch_id, action); drawDispatches(lastDispatches); }
-  else $("status").textContent = "Decision failed: " + r.status;
+  let r;
+  try {
+    r = await fetch("/api/decisions", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, dispatch_id: d.dispatch_id, crew_id: d.crew_id, facility_id: d.facility_id, is_drill: !!d.is_drill }) });
+  } catch (e) { r = { ok: false, status: e.message }; }
+  if (!r.ok) { const msg = "Decision failed: " + r.status; $("status").textContent = msg; announce(msg); return false; }
+  decided.set(d.dispatch_id, action);
+  drawDispatches(lastDispatches);
+  announce(recordedText(d, action));
+  // The decision buttons were replaced by the result line; put focus on the card's pin button, not on the page top.
+  document.getElementById("dispatch-" + d.dispatch_id)?.closest(".card")?.querySelector(".pin-btn")?.focus({ preventScroll: true });
+  return true;
 }
 const optionLabel = (n) => n === 1 ? "Recommended crew" : n === 2 ? "Alternate crew" : "Option " + n;
 const chip = (text, cls) => el("span", text, "chip " + cls);
@@ -220,9 +270,12 @@ function optionRow(d, shown, ctx) {
   row.id = "dispatch-" + d.dispatch_id;
   const shelter = d.shelter_id ? `, shelter: ${lookup.shelters.get(d.shelter_id)?.name || d.shelter_id}` : "";
   const crew = lookup.crews.get(d.crew_id);
-  row.append(el("span", optionLabel(d.option_n), "opt-label"),
+  // The struck part is its own span so the "Replaced by" link beside it is not struck through.
+  const main = el("span", null, "option-main");
+  main.append(el("span", superseded ? "Withdrawn" : optionLabel(d.option_n), "opt-label"),
     ` ${CREW_TYPES[crew?.type] || "Crew"} ${d.crew_id}, ${d.eta_min} min away${shelter}`);
-  if (d.status !== "OFFERED") row.append(" ", el("span", words(d.status), "status-" + String(d.status).toLowerCase()));
+  row.append(main);
+  if (!["OFFERED", "SUPERSEDED"].includes(d.status)) row.append(" ", el("span", words(d.status), "status-" + String(d.status).toLowerCase()));
   if (!superseded && crewWorking(d)) row.append(" ", chip("Crew " + words(crew.status), "working"));
   if (!superseded && d.shelter_id && lookup.shelters.get(d.shelter_id)?.available_spaces === 0) row.append(" ", chip("shelter full", "warn"));
   if (d.status === "OFFERED" && !crewWorking(d)) {
@@ -232,9 +285,10 @@ function optionRow(d, shown, ctx) {
   }
   if (superseded && d.superseded_by) {
     // The replacement can be missing from this poll (not yet in Lightning, or past the 200-row window): no dead link.
-    let ref = el("span", "replaced by " + d.superseded_by, "replaced-by");
-    if (shown.has(d.superseded_by)) {
-      ref = el("a", ref.textContent, "replaced-by");
+    const next = shown.get(d.superseded_by);
+    let ref = el("span", "Replacement not shown", "replaced-by");
+    if (next) {
+      ref = el("a", `Replaced by crew ${next.crew_id} (re-plan)`, "replaced-by");
       ref.href = "#dispatch-" + encodeURIComponent(d.superseded_by);
       ref.onclick = (e) => { e.preventDefault(); document.getElementById("dispatch-" + d.superseded_by)?.scrollIntoView({ block: "nearest" }); };
     }
@@ -243,6 +297,13 @@ function optionRow(d, shown, ctx) {
   return row;
 }
 // One control line per card: the options share a reason and the operator picks one crew, so a line per option doubles the card.
+// One phrase, so a screen reader reads it as one sentence. Nothing reads the decisions topic yet, so "recorded" is
+// the honest claim, and under --fake it went to a local file rather than Kafka.
+function recordedText(d, action) {
+  const what = action === "ACCEPT" ? `accept ${optionLabel(d.option_n).toLowerCase()}` : "reject the recommendation";
+  const notes = [...(d.is_drill ? ["DRILL"] : []), ...(isFake ? ["offline replay"] : []), "not sent to crews"];
+  return `Recorded${isFake ? " locally" : ""} (${notes.join(", ")}): ${what}`;
+}
 function decisionLine(g, ctx) {
   const offered = g.rows.filter((d) => d.status === "OFFERED");
   if (!offered.length || g.handled) return null;
@@ -250,15 +311,23 @@ function decisionLine(g, ctx) {
   const box = el("div", null, "decide");
   const sent = offered.filter((d) => decided.has(d.dispatch_id));
   if (sent.length) {
-    const d = sent[0];
-    const what = decided.get(d.dispatch_id) === "ACCEPT" ? `accept ${optionLabel(d.option_n).toLowerCase()}` : "reject";
-    box.append(el("span", `Sent: ${what}${tag}`, "sent"));
+    box.append(el("span", recordedText(sent[0], decided.get(sent[0].dispatch_id)), "sent"));
     return box;
   }
   box.append(el("div", "Record decision" + tag + ":", "decide-label"));
   const btns = el("div", null, "decide-btns");
   // Reject goes against the lead (lowest-numbered) offer; the POST payload is per dispatch key either way.
-  const act = (d, action, text, disabled) => { const b = el("button", text); b.disabled = !!disabled; b.onclick = () => decide(d, action); btns.append(b); };
+  // All of the card's buttons lock while the request is in flight, so a double click cannot record twice.
+  const act = (d, action, text, disabled) => {
+    const b = el("button", text);
+    b.disabled = !!disabled;
+    b.onclick = async () => {
+      const all = [...btns.querySelectorAll("button")], was = all.map((x) => x.disabled);
+      all.forEach((x) => { x.disabled = true; });
+      if (!(await decide(d, action))) all.forEach((x, i) => { x.disabled = was[i]; });
+    };
+    btns.append(b);
+  };
   for (const d of offered) {
     const t = ctx.taken.get(d.crew_id);
     act(d, "ACCEPT", d.option_n === 1 ? "Accept recommended" : d.option_n === 2 ? "Accept alternate" : "Accept " + d.option_n, t && t !== d.facility_id);
@@ -267,10 +336,10 @@ function decisionLine(g, ctx) {
   box.append(btns);
   return box;
 }
-let lastDispatches = [];
+let lastDispatches = [], awaitingCards = 0, lastCountMsg = "", isFake = false;
 function drawDispatches(rows) {
   lastDispatches = rows;
-  const shown = new Set(rows.map((d) => d.dispatch_id));
+  const shown = new Map(rows.map((d) => [d.dispatch_id, d]));
   const groups = groupDispatches(rows);
   const ctx = { offered: new Map(), taken: new Map() };
   const byId = new Map(rows.map((d) => [d.dispatch_id, d]));
@@ -284,50 +353,72 @@ function drawDispatches(rows) {
     if (!offeredAt.has(d.facility_id)) offeredAt.set(d.facility_id, []);
     offeredAt.get(d.facility_id).push(d.crew_id);
   }
+  // A pinned card that left the data (past the 200-row window) leaves nothing to light, so release the pin.
+  if (focus.card && !groups.some((g) => g.key === focus.card)) setPinned(null);
+  // The redraw replaces every card, which would drop keyboard focus from the pin button the operator just used.
+  const active = document.activeElement;
+  const refocus = active?.classList?.contains("pin-btn") ? active.closest(".card")?.dataset.card : null;
+  const events = new Set(groups.map((g) => g.event_id));
   fillPanel($("dispatches"), groups.map((g) => {
     const f = lookup.facilities.get(g.facility_id);
-    const c = el("div", null, "card" + (g.open ? "" : " superseded") + (focus.pinned === g.facility_id ? " pinned" : ""));
+    const lit = focus.card === g.key;
+    const c = el("div", null, "card" + (g.open ? "" : " superseded") + (lit ? " pinned" : ""));
     c.id = "card-" + g.key;
     c.dataset.facility = g.facility_id;
+    c.dataset.card = g.key;
     c.onmouseenter = () => { focus.hover = g.facility_id; };
     c.onmouseleave = () => { focus.hover = null; };
-    c.onclick = (e) => { if (e.target.tagName !== "BUTTON") { setPinned(focus.pinned === g.facility_id ? null : g.facility_id); } };
+    const toggle = () => (focus.card === g.key ? setPinned(null) : setPinned(g.facility_id, g.key));
+    // The card body is a mouse convenience; keyboard and screen-reader users get the button in the header. Clicks
+    // on the decision buttons and the pin button are their own.
+    c.onclick = (e) => { if (e.target.tagName !== "BUTTON" && e.target.tagName !== "A") toggle(); };
+    const pin = el("button", "Show on map", "pin-btn");
+    pin.type = "button";
+    pin.setAttribute("aria-pressed", String(lit));
+    pin.setAttribute("aria-label", "Show on map: " + (f?.name || g.facility_id)); // constant, so aria-pressed carries the state
+    pin.onclick = toggle;
     // The reply carries one reason for both options, so it is shown once, from the best live option.
     const lead = g.rows.find((d) => d.status !== "SUPERSEDED") || g.rows[0];
+    const hazard = lookup.hazards.get(g.event_id);
     const head = el("div", null, "card-head");  // chip first so it can never wrap alone under a long name
     head.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
       ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit"), chip(FACILITY_TYPES[f.type] || f.type, "type")] : []),
+      ...(g.rows.some((d) => d.status === "SUPERSEDED") ? [chip("Re-planned", "note")] : []),
+      ...(events.size > 1 ? [chip(hazard?.magnitude != null ? `M${hazard.magnitude} ${words(hazard.kind)}` : eventLabel(g.event_id), "event")] : []),
       el("b", f?.name || g.facility_id, "card-title"),
-      ...(f?.occupancy ? [el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : []));
-    c.append(head, el("div", lead.reason || "", "why"), ...g.rows.map((d) => optionRow(d, shown, ctx)), ...[decisionLine(g, ctx)].filter(Boolean));
+      ...(f?.occupancy ? [el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : []),
+      pin, el("span", "Pinned \u00b7 Esc to unpin", "pin-cue"));
+    const why = el("div", null, "why");
+    why.append(el("b", "Agent\u2019s reason: ", "why-label"), readableReason(lead.reason));
+    c.append(head, why, ...g.rows.map((d) => optionRow(d, shown, ctx)), ...[decisionLine(g, ctx)].filter(Boolean));
     return c;
   }), "No agent recommendations yet.");
+  if (refocus) [...document.querySelectorAll("#dispatches .card")].find((c) => c.dataset.card === refocus)?.querySelector(".pin-btn")?.focus({ preventScroll: true });
+  // Announce counts only when they change: the redraw itself must stay silent or every poll would re-read the list.
+  awaitingCards = groups.filter((g) => g.rank === 0).length;
+  const replanned = groups.filter((g) => g.rows.some((d) => d.status === "SUPERSEDED")).length;
+  const msg = `${awaitingCards} recommendations awaiting a decision, ${replanned} re-planned`;
+  if (msg !== lastCountMsg) { lastCountMsg = msg; announce(msg); }
 }
-function drawSitreps(rows) {
-  $("sitreps-panel").hidden = !rows.length;
-  fillPanel($("sitreps"), rows.map((s) => {
-    const c = el("div", null, "card");
-    c.append(el("b", zoneLabel(s.nws_zone)), ...drillTag(s), el("br"), s.text || "");
-    return c;
-  }), "No situation reports yet.");
-}
-
 // The headline numbers come from rows the console already fetched, so they never disagree with the panels below.
 function drawHeadline(state, zones, crews, shelters, dispatches) {
   const high = state.filter((f) => f.risk === "HIGH");
   const live = new Set(dispatches.filter((d) => d.status !== "SUPERSEDED").map((d) => d.facility_id));
   const covered = new Set(crews.filter((c) => c.status !== "AVAILABLE").map((c) => c.assigned_facility_id));
   const unassigned = high.filter((f) => !covered.has(f.facility_id));
-  const tiles = [["High-risk facilities", high.length],
+  // The call to action first and emphasised; the rest is context.
+  // Cards, counted by drawDispatches from the dispatches themselves (the hazard rows may be gone after a drill ends);
+  // the screen-reader announcement counts the same thing.
+  const tiles = [["Awaiting decision (recommendations)", awaitingCards, "kpi todo"],
+    ["High-risk facilities", high.length],
     ["People in affected area (est.)", zones.reduce((n, z) => n + (z.people_exposed ?? 0), 0).toLocaleString("en-US")],
-    ["Awaiting decision", unassigned.filter((f) => live.has(f.facility_id)).length],
     ["No recommendation yet", unassigned.filter((f) => !live.has(f.facility_id)).length],
     ["Crews assigned", `${crews.filter((c) => c.status !== "AVAILABLE").length} of ${crews.length}`],
     ["Shelter spaces free", shelters.reduce((n, x) => n + (x.available_spaces ?? 0), 0).toLocaleString("en-US")]];
   // No "first recommendation after the quake" tile: it needs the time a card was written, and the dispatches table
   // only carries recommended_at, which is when the facility turned HIGH.
-  $("headline").replaceChildren(...tiles.map(([label, value]) => {
-    const t = el("div", null, "kpi");
+  $("headline").replaceChildren(...tiles.map(([label, value, cls]) => {
+    const t = el("div", null, cls || "kpi");
     t.append(el("b", String(value)), el("span", label));
     return t;
   }));
@@ -339,9 +430,9 @@ legend.onAdd = () => {
   const d = L.DomUtil.create("details", "legend");
   d.open = window.innerWidth >= 1500;
   d.innerHTML = "<summary>Legend</summary>" +
-    '<div><i class="dot ok"></i>Normal <i class="dot watch"></i>Elevated <i class="dot high"></i>High risk</div>' +
+    '<div><i class="dot ok"></i>Normal (small) <i class="dot watch"></i>Elevated (medium) <i class="dot high"></i>High risk (large)</div>' +
     '<div><i class="sw solid"></i>Real hazard <i class="sw drill"></i>Simulated hazard (DRILL)</div>' +
-    '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Route of an assigned crew <i class="offer-sw"></i>Crew on offer (hover or click a card)</div>' +
+    '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Route of an assigned crew <i class="offer-sw"></i>Crew on offer (hover a card, or use its Show on map button; Esc to release)</div>' +
     '<div><i class="ring-sw"></i>Shelter (bigger ring = more space, grey = full)</div>';
   L.DomEvent.disableClickPropagation(d);
   return d;
@@ -350,17 +441,21 @@ legend.addTo(map);
 
 // Refit only when this set changes (HIGH facilities, hazard rings), so the operator's own panning survives the 5 s
 // polls. Shelters are left out: the ones on open cards sit far from the cluster and zoom the map out to the region.
+// The ring's box is plain arithmetic: Leaflet's L.circle#getBounds needs the circle on a map and throws without one.
 let fitKey = "";
 function fitMap(state, hazards) {
   const high = state.filter((f) => f.risk === "HIGH");
   const rings = hazards.filter((h) => h.lat != null && h.lon != null);
   const key = [high.map((f) => f.facility_id).sort(), rings.map((h) => h.event_id).sort()].join("|");
   if (key === fitKey) return;
-  fitKey = key;
-  if (!high.length) return;
+  if (!high.length) { fitKey = key; return; }
   const bounds = L.latLngBounds(high.map((f) => [f.lat, f.lon]));
-  for (const h of rings) bounds.extend(L.circle([h.lat, h.lon], { radius: ringKm(h) * 1000 }).getBounds());
+  for (const h of rings) {
+    const dLat = ringKm(h) / 111.32, dLon = dLat / Math.cos(h.lat * Math.PI / 180);
+    bounds.extend([[h.lat - dLat, h.lon - dLon], [h.lat + dLat, h.lon + dLon]]);
+  }
   map.fitBounds(bounds, { padding: [30, 30], maxZoom: 12 });
+  fitKey = key; // only after the fit worked, so a failure is retried on the next poll instead of never
 }
 
 function newest(...lists) {
@@ -371,17 +466,29 @@ function newest(...lists) {
 
 async function poll() {
   try {
-    const [state, zones, hazards, crews, shelters, dispatches, sitreps, drill] = await Promise.all(
-      ["state", "zones", "hazards", "crews", "shelters", "dispatches", "sitreps", "drill"].map((n) => get("/api/" + n)));
+    const [state, zones, hazards, crews, shelters, dispatches, drill] = await Promise.all(
+      ["state", "zones", "hazards", "crews", "shelters", "dispatches", "drill"].map((n) => get("/api/" + n)));
+    isFake = !!drill.fake;
     lookup.crews = new Map(crews.map((c) => [c.crew_id, c]));
+    lookup.hazards = new Map(hazards.map((h) => [h.event_id, h]));
     drawFacilities(state); drawZones(zones); drawHazards(hazards); drawShelters(shelters); drawCrews(crews);
-    drawDispatches(dispatches); drawSitreps(sitreps); drawHeadline(state, zones, crews, shelters, dispatches);
-    fitMap(state, hazards);
+    drawDispatches(dispatches); drawHeadline(state, zones, crews, shelters, dispatches);
     $("drill-banner").hidden = !drill.active;
     $("attribution").hidden = !hazards.some((h) => !h.is_drill && h.source !== "SIMULATED");
     // The newest timestamp in the data, not the browser clock: it shows how stale the once-a-minute Flink commit is.
     const asOf = newest([state, "updated_at"], [zones, "updated_at"], [crews, "as_of"], [shelters, "as_of"], [dispatches, "recommended_at"]);
-    $("status").textContent = "Served live from Lightning Tables" + (isNaN(asOf) ? "" : " \u00b7 data as of " + clock(asOf));
-  } catch (e) { $("status").textContent = "update failed: " + e.message; }
+    $("status").textContent = (drill.fake ? "Offline replay of a recorded drill \u2014 not live" : "Served live from Lightning Tables") +
+      (isNaN(asOf) ? "" : " \u00b7 data as of " + clock(asOf));
+    // Last, so a map error cannot keep the banner and attribution above from updating. It does replace the status with
+    // "update failed" below, and fitKey stays unset, so the fit is retried (and the error repeated) on the next poll.
+    fitMap(state, hazards);
+    // Leaflet makes every interactive SVG path a Tab stop; 120+ unnamed stops sit in front of the cards. Mouse
+    // clicks and tooltips are unaffected, and the cards' "Show on map" buttons are the keyboard route.
+    for (const p of document.querySelectorAll("#map path.leaflet-interactive")) p.setAttribute("tabindex", "-1");
+  } catch (e) {
+    const msg = "update failed: " + e.message;
+    $("status").textContent = msg;
+    if ($("announce").textContent !== msg) announce(msg);
+  }
 }
 poll(); setInterval(poll, POLL_MS); requestAnimationFrame(animate);

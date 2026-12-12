@@ -38,6 +38,7 @@ from scripts.producer import _json_default
 
 log = logging.getLogger("uvicorn.error")  # uvicorn's handler, so it shows at log_level warning without extra setup
 STATIC = Path(__file__).parent / "static"
+REPO_TMP = Path(__file__).resolve().parent.parent / "tmp"
 # Lightning returns every upsert version newest-first by these columns (data-model.md: updated_at on the state tables).
 LATEST_BY = {
     "facility_state": "updated_at",
@@ -45,7 +46,6 @@ LATEST_BY = {
     "crews": "as_of",
     "shelter_inventory": "as_of",
     "dispatches": "recommended_at",
-    "sitreps": "written_at",
 }
 # A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
 STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
@@ -60,10 +60,14 @@ class DecisionIn(BaseModel):
 
 
 class FakeSink:
-    """Appends decisions to DIR/decisions.jsonl in the same {"key", "value"} shape the drill dry run writes."""
+    """Appends decisions to DIR/decisions.jsonl in the {"key", "value"} shape the drill dry run writes.
+
+    Under --fake the console passes tmp/, never the replay directory.
+    """
 
     def __init__(self, directory: Path):
         self.path = Path(directory) / "decisions.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
 
     def publish(self, topic: str, key: str, value: dict) -> None:
@@ -118,7 +122,8 @@ def sort_dispatches(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=order, reverse=True)
 
 
-def create_app(lightning, sink) -> FastAPI:
+def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
+    """`fake` marks an offline replay so the page can say it is not live."""
     app = FastAPI(title="Sound Response dispatch console", docs_url=None, redoc_url=None)
 
     def rows(table, *, optional=False, where=(), order=None, limit=200):
@@ -168,7 +173,11 @@ def create_app(lightning, sink) -> FastAPI:
 
     @app.get("/api/drill")
     def drill():
-        return {"active": any(h.get("is_drill") for h in hazards())}
+        # A drill is still running for the operator while its cards offer decisions, even after the hazard row has
+        # expired out of hazards(); the banner follows either.
+        offers = latest("dispatches", optional=True)
+        active = any(h.get("is_drill") for h in hazards()) or any(d.get("is_drill") for d in offers)
+        return {"active": active, "fake": fake}
 
     @app.get("/api/crews")
     def crews():
@@ -187,10 +196,6 @@ def create_app(lightning, sink) -> FastAPI:
     @app.get("/api/dispatches")
     def dispatches():
         return sort_dispatches([{**r, "dispatch_id": r["key"]} for r in latest("dispatches", optional=True)])
-
-    @app.get("/api/sitreps")
-    def sitreps():
-        return [{**r, "nws_zone": r["key"]} for r in latest("sitreps", optional=True)]
 
     @app.post("/api/decisions")
     def decide(body: DecisionIn):
@@ -255,7 +260,8 @@ def main(argv: list[str] | None = None) -> int:
             sys.exit(
                 f"{directory} does not exist. Create it with: uv run drill --drill --dry-run {directory} --speed 1000"
             )
-        backend, sink = FakeLightning(directory), FakeSink(directory)
+        # Decisions go to tmp/, not into the replay directory: data/drill-replay is committed and must stay clean.
+        backend, sink = FakeLightning(directory), FakeSink(REPO_TMP)
         if local_kafka.enabled(
             args.local
         ):  # offline reads, but decisions go to the local broker as they would to the cloud
@@ -269,9 +275,8 @@ def main(argv: list[str] | None = None) -> int:
     from scripts.local_port import ensure_port_free
 
     ensure_port_free(args.host, args.port, "console")
-    uvicorn.run(
-        create_app(CachedLightning(backend, args.ttl), sink), host=args.host, port=args.port, log_level="warning"
-    )
+    app = create_app(CachedLightning(backend, args.ttl), sink, fake=bool(args.fake))
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 

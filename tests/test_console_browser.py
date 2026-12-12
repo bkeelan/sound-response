@@ -29,6 +29,8 @@ uvicorn = pytest.importorskip("uvicorn")
 SCREENSHOTS = Path(__file__).resolve().parent.parent / "tmp" / "browser-screenshots"
 TILE_HOST = "tile.openstreetmap.org"  # map tiles are decoration; their failures are not the page's
 AT = "2026-01-15T18:03:30.000Z"
+# The committed recording: HIGH facilities and two hazard rings, the case that used to break the first poll.
+REPLAY = Path(__file__).resolve().parent.parent / "data" / "drill-replay"
 
 
 def _dispatch(facility, n, *, status="OFFERED", superseded_by=None, at=AT, is_drill=True, shelter="S-02"):
@@ -65,6 +67,13 @@ FEED = [
 ]
 
 
+STATUS_LOG = """window.__statuses = [];
+new MutationObserver(() => {
+  const t = document.querySelector('#status')?.textContent, a = window.__statuses;
+  if (t && a[a.length - 1] !== t) a.push(t);
+}).observe(document, { subtree: true, childList: true, characterData: true });"""
+
+
 def _free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -79,11 +88,11 @@ def drill_dir(tmp_path_factory):
     return out
 
 
-def _serve(directory):
+def _serve(directory, fake=False):
     """The console in a thread of this process: each sandboxed command has its own loopback, so a server started
     by another command would be unreachable."""
     port = _free_port()
-    app = create_app(CachedLightning(FakeLightning(directory), ttl=0), FakeSink(directory))
+    app = create_app(CachedLightning(FakeLightning(directory), ttl=0), FakeSink(directory), fake=fake)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -124,10 +133,10 @@ def open_console(browser, drill_dir, tmp_path):
     """Open the page on drill_dir plus the given dispatches rows; returns (page, problems)."""
     opened = []
 
-    def _open(name, dispatches, crews=()):
+    def _open(name, dispatches, crews=(), base=None, fake=False, append=None):
         directory = tmp_path / name
         directory.mkdir()
-        for f in drill_dir.glob("*.jsonl"):
+        for f in (base or drill_dir).glob("*.jsonl"):
             (directory / f.name).write_bytes(f.read_bytes())
         if dispatches is not None:
             lines = "".join(json.dumps({"key": k, "value": v}) + "\n" for k, v in dispatches)
@@ -137,14 +146,23 @@ def open_console(browser, drill_dir, tmp_path):
                 for key, value in crews:
                     row = {"as_of": "2030-01-01 00:00:00.000000", **value}
                     handle.write(json.dumps({"key": key, "value": row}) + "\n")
-        server, thread, url = _serve(directory)
+        for filename, rows in (append or {}).items():  # extra rows on top of the copied tables
+            with (directory / filename).open("a", encoding="utf-8", newline="\n") as handle:
+                for key, value in rows:
+                    handle.write(json.dumps({"key": key, "value": value}) + "\n")
+        server, thread, url = _serve(directory, fake)
         page = browser.new_page(viewport={"width": 1400, "height": 900})
         problems = []
+        # poll() catches its own errors and the next poll succeeds 5 s later, so only a record of every status text
+        # shows what the first poll did.
+        page.add_init_script(STATUS_LOG)
         page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
         page.on("requestfailed", lambda r: TILE_HOST in r.url or problems.append(f"failed: {r.url} {r.failure}"))
         page.on("response", lambda r: r.status < 400 or TILE_HOST in r.url or problems.append(f"{r.status}: {r.url}"))
         page.goto(url)
-        page.wait_for_function("document.querySelector('#status').textContent.startsWith('Served live')", timeout=20000)
+        page.wait_for_function(
+            "/^(Served live|Offline replay)/.test(document.querySelector('#status').textContent)", timeout=20000
+        )
         opened.append((page, server, thread, name))
         return page, problems
 
@@ -187,8 +205,10 @@ def test_feed_groups_options_per_facility_and_marks_drill_cards(open_console):
     assert [c["drill"] for c in cards] == [False, True, True]
     assert [c["why"] for c in cards] == [1, 1, 1]  # one reason per card, not one per option
     f1 = cards[1]["options"]
-    assert [o["label"] for o in f1] == ["Recommended crew", "Alternate crew", "Option 3"]
-    assert [o["superseded"] for o in f1] == [True, True, False]
+    # Live options first; withdrawn ones are labelled as such rather than repeating Recommended/Alternate.
+    assert [o["label"] for o in f1] == ["Option 3", "Withdrawn", "Withdrawn"]
+    assert [o["superseded"] for o in f1] == [False, True, True]
+    assert "Re-planned" in cards[1]["text"] and "Agent\u2019s reason:" in cards[1]["text"]
     assert [o["buttons"] for o in f1] == [0, 0, 0]  # decision controls are one row per card, not per option
     assert [c["decide"] for c in cards] == [1, 1, 0]  # none on a fully superseded card
     assert "Medical crew C-03, 13 min away" in cards[1]["text"]
@@ -204,8 +224,9 @@ def test_replaced_by_links_resolve_and_missing_targets_are_plain_text(open_conso
         if option["link"]:
             assert page.evaluate("h => !!document.getElementById(decodeURIComponent(h.slice(1)))", option["link"])
     assert options["dispatch-F-1>Q1-O1"]["link"] == "#dispatch-F-1%3EQ1-O2"
+    assert page.locator("[id='dispatch-F-1>Q1-O1'] a.replaced-by").inner_text() == "Replaced by crew C-02 (re-plan)"
     assert options["dispatch-F-3>Q1-O1"]["link"] is None
-    assert options["dispatch-F-3>Q1-O1"]["plain"] == "replaced by F-3>Q1-O9"
+    assert options["dispatch-F-3>Q1-O1"]["plain"] == "Replacement not shown"
     assert problems == []
 
 
@@ -218,7 +239,8 @@ def test_recording_a_decision_shows_sent_and_survives_the_redraw(open_console):
     card.get_by_role("button", name="Accept recommended").click()
     page.wait_for_function("document.querySelector(\"[id='card-F-2>Q1'] .sent\")")
     page.evaluate("poll()")  # the 5 s redraw rebuilds every card
-    assert "Sent: accept recommended crew" in card.inner_text() and card.locator("button").count() == 0
+    assert "Recorded (not sent to crews): accept recommended crew" in card.inner_text()
+    assert card.locator(".decide button").count() == 0
     assert "Record decision (DRILL):" in page.locator("[id='card-F-1>Q1']").inner_text()
     assert problems == []
 
@@ -229,7 +251,6 @@ def test_headline_strip_names_and_data_clock(open_console):
     assert any("High-risk facilities" in t for t in tiles) and not any("NaN" in t for t in tiles)
     assert any("Awaiting decision" in t for t in tiles) and any("No recommendation yet" in t for t in tiles)
     assert "data as of" in page.locator("#status").inner_text()
-    assert page.locator("#sitreps-panel").is_hidden()  # nothing written yet
     assert problems == []
 
 
@@ -301,6 +322,7 @@ def test_hovering_or_pinning_a_card_without_an_assigned_crew_still_shows_somethi
     page.wait_for_function("focusRing && [...crewMarkers.values()].some(e => e.offer)")
     assert _lines(page)["offers"] == ["C-01", "C-02"]
     assert "pinned" in card.get_attribute("class")
+    assert card.locator(".pin-btn").get_attribute("aria-pressed") == "true"
     assert problems == []
 
 
@@ -355,4 +377,185 @@ def test_clicking_a_facility_marker_pins_and_scrolls_to_its_card(open_console, d
     bare = next(f for f in _facility_ids(drill_dir, 200) if f not in with_card)
     click_marker(bare)
     assert page.evaluate("focus.pinned") == target
+    assert problems == []
+
+
+def test_pinning_a_card_fits_the_map_to_its_facility_and_crews_once(open_console):
+    page, problems = open_console("pin-fit", [_dispatch("F-009", 1), _dispatch("F-009", 2)])
+    page.emulate_media(reduced_motion="reduce")  # no flight, so the view is final as soon as the call returns
+    page.evaluate("map.setView([47.45, -122.45], 7, { animate: false })")  # region zoom, everything tiny
+    before = page.evaluate("map.getZoom()")
+    card = page.locator("[id='card-F-009>Q1']")
+    card.hover()
+    page.wait_for_function("[...crewMarkers.values()].some(e => e.offer)")
+    assert page.evaluate("map.getZoom()") == before  # hover never moves the map
+    card.click()
+    page.wait_for_function("focus.pinned === 'F-009'")
+    fitted = page.evaluate(
+        """() => {
+            const b = map.getBounds(), f = lookup.facilities.get('F-009');
+            const at = id => crewMarkers.get(id).marker.getLatLng();
+            const pts = [[f.lat, f.lon], at("C-01"), at("C-02")];
+            return { zoom: map.getZoom(), all: pts.every(p => b.contains(p)), centre: map.getCenter() };
+        }"""
+    )
+    assert fitted["zoom"] > before and fitted["zoom"] <= 14 and fitted["all"]
+    # Panning away and a data refresh must not pull the map back.
+    page.evaluate("map.setView([47.9, -121.9], map.getZoom(), { animate: false })")
+    page.evaluate("poll()")
+    page.wait_for_function("document.querySelector('#status').textContent.startsWith('Served live')")
+    assert page.evaluate("[map.getCenter().lat, map.getZoom()]") == [pytest.approx(47.9), fitted["zoom"]]
+    # Unpinning leaves the view where it is.
+    card.click()
+    page.wait_for_function("focus.pinned === null")
+    assert page.evaluate("map.getZoom()") == fitted["zoom"]
+    assert problems == []
+
+
+def test_the_pin_button_pins_from_the_keyboard_and_refits_the_map(open_console):
+    page, problems = open_console("pin-key", [_dispatch("F-009", 1), _dispatch("F-009", 2)])
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("map.setView([47.45, -122.45], 7, { animate: false })")
+    before = page.evaluate("map.getZoom()")
+    card = page.locator("[id='card-F-009>Q1']")
+    # The card is a plain container: the toggle is a real button inside it, not a nested role=button.
+    assert card.get_attribute("role") is None and card.get_attribute("tabindex") is None
+    pin = card.locator(".pin-btn")
+    name = page.evaluate("lookup.facilities.get('F-009').name")
+    assert pin.get_attribute("aria-pressed") == "false" and name in pin.get_attribute("aria-label")
+    assert pin.get_attribute("aria-label").startswith("Show on map")  # label contains the visible text
+    pin.focus()
+    page.keyboard.press("Space")
+    page.wait_for_function("focus.pinned === 'F-009'")
+    assert pin.get_attribute("aria-pressed") == "true" and page.evaluate("map.getZoom()") > before
+    assert card.locator(".pin-cue").is_visible()
+    page.evaluate("poll()")  # redraw rebuilds the card: state and focus survive
+    page.wait_for_function("document.activeElement.classList.contains('pin-btn')")
+    assert page.locator("[id='card-F-009>Q1'] .pin-btn").get_attribute("aria-pressed") == "true"
+    # Keys on the decision buttons act on the button, not the pin.
+    page.locator("[id='card-F-009>Q1']").get_by_role("button", name="Accept recommended").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_function("document.querySelector(\"[id='card-F-009>Q1'] .sent\")")
+    assert page.evaluate("focus.pinned") == "F-009"
+    assert page.evaluate("document.activeElement.classList.contains('pin-btn')")  # focus is not dropped to the page top
+    assert page.locator("#announce").inner_text() == "Recorded (DRILL, not sent to crews): accept recommended crew"
+    page.keyboard.press("Escape")
+    page.wait_for_function("focus.pinned === null")
+    assert page.locator("[id='card-F-009>Q1'] .pin-btn").get_attribute("aria-pressed") == "false"
+    assert problems == []
+
+
+def test_tab_reaches_a_pin_button_and_enter_pins_it_and_the_skip_link_lands_on_the_cards(open_console):
+    page, problems = open_console("pin-tab", [_dispatch("F-009", 1), _dispatch("F-009", 2)])
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("map.setView([47.45, -122.45], 7, { animate: false })")
+    before = page.evaluate("map.getZoom()")
+    page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.className") == "skip"
+    page.keyboard.press("Enter")
+    assert page.evaluate("location.hash") == "#dispatches"
+    seen = []
+    for _ in range(60):  # crew markers are not tab stops, so the pin button is only a few presses away
+        page.keyboard.press("Tab")
+        seen.append(page.evaluate("document.activeElement.tagName + '.' + document.activeElement.className"))
+        if "pin-btn" in seen[-1]:
+            break
+    assert "pin-btn" in seen[-1], seen[-12:]
+    page.keyboard.press("Enter")
+    page.wait_for_function("focus.pinned === 'F-009'")
+    assert page.locator("[id='card-F-009>Q1'] .pin-btn").get_attribute("aria-pressed") == "true"
+    assert page.evaluate("map.getZoom()") > before
+    assert problems == []
+
+
+def test_first_load_of_the_replay_fits_the_map_and_shows_the_banner(open_console):
+    """A hazard ring plus HIGH facilities is the case that used to throw in fitMap on the first poll."""
+    page, problems = open_console("replay", None, base=REPLAY, fake=True)
+    statuses = page.evaluate("window.__statuses")
+    assert not [t for t in statuses if t.startswith("update failed")], statuses  # the first poll, not the second
+    assert statuses[-1].startswith("Offline replay of a recorded drill") and "not live" in statuses[-1]
+    assert page.locator("#drill-banner").is_visible()
+    fitted = page.evaluate(
+        """() => {
+            const b = map.getBounds(), c = map.getCenter();
+            const high = [...lookup.facilities.values()].filter(f => f.risk === 'HIGH');
+            const rings = [...lookup.hazards.values()].filter(h => h.lat != null).map(h => {
+                const dLat = ringKm(h) / 111.32, dLon = dLat / Math.cos(h.lat * Math.PI / 180);
+                return [[h.lat - dLat, h.lon - dLon], [h.lat + dLat, h.lon + dLon]];
+            });
+            const stops = document.querySelectorAll('#map path[tabindex]:not([tabindex="-1"])').length;
+            return { n: high.length, rings: rings.length, zoom: map.getZoom(), tabStops: stops,
+                     moved: c.lat !== 47.45 || c.lng !== -122.45,
+                     all: high.every(f => b.contains([f.lat, f.lon])),
+                     boxes: rings.every(r => b.contains(L.latLngBounds(r))) };
+        }"""
+    )
+    assert fitted["n"] > 0 and fitted["rings"] == 2 and fitted["all"]
+    assert fitted["moved"] and fitted["zoom"] != 9 and fitted["boxes"]  # fitted by the first poll, not the default view
+    assert fitted["tabStops"] == 0  # 120+ unnamed facility paths are not Tab stops
+    page.evaluate("poll()")  # a later poll keeps the fit and the status
+    assert "update failed" not in page.locator("#status").inner_text()
+    text = page.locator("#dispatches").inner_text()
+    assert "Re-planned" in text and "Withdrawn" in text and "criticality-" not in text
+    assert page.locator("#dispatches a.replaced-by").first.inner_text().startswith("Replaced by crew C-")
+    assert "Awaiting decision" in page.locator("#headline .kpi.todo").inner_text()
+    assert problems == []
+
+
+def _shelter(name):
+    return {
+        "name": name,
+        "lat": 47.5,
+        "lon": -122.3,
+        "capacity": 50,
+        "available_spaces": 40,
+        "as_of": "2030-01-01 00:00:00.000000",
+    }
+
+
+def test_reason_text_names_shelters_without_touching_the_stored_reason(open_console):
+    reasons = {
+        "F-009": "S-1 and S-10 are open; S-99 is not known; X-S-1 stays",
+        "F-010": "Cedar Shelter One (S-1) is the nearest",
+    }
+    feed = []
+    for fid, reason in reasons.items():
+        key, row = _dispatch(fid, 1)
+        feed.append((key, {**row, "reason": reason}))
+    shelters = {
+        "shelter_inventory.jsonl": [("S-1", _shelter("Cedar Shelter One")), ("S-10", _shelter("Cedar Shelter Ten"))]
+    }
+    page, problems = open_console("reason", feed, append=shelters)
+    first = page.locator("[id='card-F-009>Q1'] .why").inner_text()
+    assert "Cedar Shelter One (S-1) and Cedar Shelter Ten (S-10) are open" in first
+    assert (
+        "(S-1)0" not in first and "S-99 is not known" in first and "X-S-1 stays" in first
+    )  # unknown and embedded stay raw
+    second = page.locator("[id='card-F-010>Q1'] .why").inner_text()
+    assert "Cedar Shelter One (S-1) is the nearest" in second and "(Cedar" not in second  # no double wrap
+    stored = page.evaluate("fetch('/api/dispatches').then(r => r.json())")
+    assert {r["facility_id"]: r["reason"] for r in stored} == reasons  # display only: the API is untouched
+    assert problems == []
+
+
+def _expire(base):
+    """Newer EXPIRED rows for both drill events, as the live feed writes when a drill ends."""
+    rows = [json.loads(line) for line in (base / "hazard_events.jsonl").read_text(encoding="utf-8").splitlines()]
+    return [
+        (r["key"], {**r["value"], "occurred_at": "2030-01-01 00:00:00.000000", "severity": "EXPIRED"}) for r in rows
+    ]
+
+
+def test_after_the_drill_hazards_expire_the_cards_keep_the_banner_count_and_event_names(open_console):
+    page, problems = open_console(
+        "expired", None, base=REPLAY, fake=True, append={"hazard_events.jsonl": _expire(REPLAY)}
+    )
+    assert page.evaluate("fetch('/api/hazards').then(r => r.json())") == []  # nothing active any more
+    assert page.locator("#drill-banner").is_visible()  # the cards still offer DRILL decisions
+    tile = page.locator("#headline .kpi.todo").inner_text()
+    assert "Awaiting decision" in tile and not tile.startswith("0\n")
+    assert page.locator("#dispatches .decide").count() > 0
+    chips = page.locator("#dispatches .chip.event").all_inner_texts()
+    assert chips and all(t.startswith("Quake ") for t in chips) and not any("DRILL-" in t for t in chips)
+    assert not [t for t in page.evaluate("window.__statuses") if t.startswith("update failed")]
     assert problems == []
