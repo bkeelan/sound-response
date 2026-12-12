@@ -1,0 +1,4 @@
+{"key": "S-01", "value": {"name": "Spruce Community Shelter", "lat": 47.6055, "lon": -122.1248, "capacity": 120, "available_spaces": 104, "as_of": "2026-12-12 05:58:31.000000"}}
+{"key": "S-03", "value": {"name": "Lichen Community Shelter", "lat": 46.9827, "lon": -122.5183, "capacity": 150, "available_spaces": 122, "as_of": "2026-12-12 05:58:31.000000"}}
+{"key": "S-02", "value": {"name": "Umber Community Shelter", "lat": 47.3051, "lon": -122.2369, "capacity": 80, "available_spaces": 0, "as_of": "2026-12-12 05:58:31.000000"}}
+{"key": "S-04", "value": {"name": "Spruce Creek Community Shelter", "lat": 47.7182, "lon": -122.5782, "capacity": 60, "available_spaces": 50, "as_of": "2026-12-12 05:58:31.000000"}}
