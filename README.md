@@ -5,9 +5,9 @@
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** Fictional operator, facilities, crews and shelters; only the USGS and NWS feeds are real. Nothing leaves the demo; not for real emergency decisions.
 
-[![Dispatch console during the DRILL with 27 High-risk facilities, 10 of 20 crews assigned and dispatch cards listing a recommended and an alternate crew.](docs/images/drill-poster.png)](docs/images/drill.gif)
+<a href="docs/images/drill.gif"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-poster-dark.png"><img src="docs/images/drill-poster.png" alt="Dispatch console during the DRILL with 27 High-risk facilities, 10 of 20 crews assigned and dispatch cards listing a recommended and an alternate crew."></picture></a>
 
-[Watch the 14-second drill (animated GIF)](docs/images/drill.gif)
+[Watch the 14-second drill (animated GIF)](docs/images/drill.gif) · [dark theme version](docs/images/drill-dark.gif)
 
 **The problem.** After a major earthquake, the duty officer and dispatchers at a regional emergency operations center (EOC) have to decide which damaged facilities get a crew first and where displaced people should go, while the facts keep changing: a second quake, a shelter filling up, a crew already committed elsewhere.
 
@@ -21,21 +21,38 @@ For context, not comparison: after the 2018 M7.0 Anchorage earthquake, Alaska's 
 
 ```mermaid
 flowchart LR
-  feeds["USGS + NWS feeds (real)<br/>and the drill (SIMULATED)"] --> kafka["Kafka topics"]
-  kafka -->|Flink SQL| risk["facility risk<br/>Normal / Elevated / High"]
-  risk -->|"turns High:<br/>5 ranked crews"| agent(("dispatch agent<br/>Claude in Flink"))
-  agent -->|"MCP: live shelter space"| lt[("Lightning Tables")]
-  agent --> cards["dispatch cards"]
-  cards -->|"shelter full: re-plan"| agent
-  risk --> lt
-  cards --> lt
-  lt --> console["dispatch console"]
-  console -->|"Accept / Reject"| dec["decisions topic"]
+  subgraph local["Runs on your machine"]
+    feeds["USGS + NWS feeds<br/>(real)"]
+    drill["Earthquake drill<br/>(SIMULATED)"]
+    console["Dispatch console"]
+  end
+  subgraph cc["Confluent Cloud"]
+    kafka[("Kafka topics")]
+    flink["Flink SQL<br/>exposure → facility risk"]
+    req["Dispatch request<br/>5 crews ranked by Flink"]
+    agent(("Dispatch agent<br/>Claude via AI_RUN_AGENT"))
+    stale["Flink SQL<br/>card sends people to a full shelter"]
+    lt[("Lightning Tables")]
+    rtce["Real-Time Context Engine<br/>MCP tool"]
+  end
+  feeds --> kafka
+  drill --> kafka
+  kafka --> flink
+  flink -->|"facility turns High<br/>3–6 s after the quake"| req
+  req --> agent
+  lt -.-> rtce
+  rtce -.->|"live shelter space"| agent
+  agent -->|"dispatch card<br/>3–6 min after the quake"| kafka
+  kafka --> stale
+  stale -->|"re-plan request<br/>new card ~1 min after full"| agent
+  kafka -->|"commits once a minute"| lt
+  lt --> console
+  console -->|"Accept / Reject<br/>recorded only"| kafka
   classDef agentNode fill:#5b2a86,stroke:#5b2a86,color:#ffffff
   class agent agentNode
 ```
 
-Everything to the left of the console is Kafka topics and Flink SQL statements in Confluent Cloud. The agent reads Lightning Tables through the Real-Time Context Engine (RTCE), which serves them over the Model Context Protocol (MCP).
+The feed poller, the drill and the console run locally. Everything else is Kafka topics, Flink SQL statements and Lightning Tables in Confluent Cloud. Flink does the arithmetic: exposure, risk, and ranking crews by distance and ETA. The agent reads live shelter space from Lightning Tables through the Real-Time Context Engine (RTCE), which serves them over the Model Context Protocol (MCP), and writes the card. Flink, not the agent, notices when a card sends people to a full shelter and asks the agent again. Times on the arrows are from the measured drill ([Measured results](#measured-results)).
 
 ### The agent, in Flink SQL
 
@@ -75,7 +92,7 @@ SQL for each step: [sql/31 facility exposure](terraform/sound-response/sql/31-fa
 
 | A dispatch card | After the shelter fills |
 | --- | --- |
-| ![Pinned dispatch card for Orchard Ridge Clinic, labelled DRILL and Critical priority, with the agent's reason, a recommended and an alternate medical crew with minutes away and shelter, and Accept or Reject buttons.](docs/images/card-closeup.png) | ![Re-planned dispatch card for Plover Flats Clinic whose new recommended crew C-03 is en route, with two struck-through Withdrawn options that say "Replaced by crew C-03 (re-plan)" and "Replaced by crew C-04 (re-plan)".](docs/images/replan.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-closeup-dark.png"><img src="docs/images/card-closeup.png" alt="Pinned dispatch card for Orchard Ridge Clinic, labelled DRILL and Critical priority, with the agent's reason, a recommended and an alternate medical crew with minutes away and shelter, and Accept or Reject buttons."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/replan-dark.png"><img src="docs/images/replan.png" alt="Re-planned dispatch card for Plover Flats Clinic whose new recommended crew C-03 is en route, with two struck-through Withdrawn options that say &quot;Replaced by crew C-03 (re-plan)&quot; and &quot;Replaced by crew C-04 (re-plan)&quot;."></picture> |
 | Two crew options, a shelter and the agent's reason. | After shelter S-02 filled, the agent excluded it: the old options show as Withdrawn and the new ones send people to another shelter. |
 
 ## Measured results
