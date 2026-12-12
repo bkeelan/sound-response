@@ -22,6 +22,11 @@ OK, BAD, UNKNOWN = "✓", "✗", "?"
 
 Row = tuple[str, str, str]
 
+# Every statement terraform/sound-response/main.tf creates is named `sound-...` (its `statement_name`).
+# stop.py stops everything in the environment, so this is the only place that rule lives; the
+# environment can also hold unrelated statements (workspace queries, spikes) that must not fail the row.
+PIPELINE_PREFIX = "sound-"
+
 
 def check_environment(dep: Deployment) -> Row:
     r = run_cli(["environment", "describe", dep.infra["env_id"], "-o", "json"])
@@ -65,8 +70,10 @@ def check_statements(dep: Deployment) -> Row:
         statements = list_statements(dep)
     except (RuntimeError, ValueError) as e:
         return (BAD, "flink statements", f"could not list ({e})")
-    counts = Counter(s["phase"] for s in statements)
-    failed = [s["name"] for s in statements if s["phase"] == "FAILED"]
+    pipeline = [s for s in statements if s["name"].startswith(PIPELINE_PREFIX)]
+    counts = Counter(s["phase"] for s in pipeline)
+    failed = [s["name"] for s in pipeline if s["phase"] == "FAILED"]
+    other_failed = [s["name"] for s in statements if s["phase"] == "FAILED" and s not in pipeline]
     detail = f"{counts['RUNNING']} RUNNING, {counts['STOPPED']} STOPPED, {counts['FAILED']} FAILED"
     # Every other phase too: CREATE TABLE statements end COMPLETED, and a materialized table that is
     # PENDING or DEGRADED would otherwise vanish from the count.
@@ -75,7 +82,9 @@ def check_statements(dep: Deployment) -> Row:
         detail += ", " + ", ".join(f"{counts[p]} {p}" for p in others)
     if failed:
         detail += f" ({', '.join(failed)})"
-    return (BAD if failed or not statements else OK, "flink statements", detail)
+    if other_failed:
+        detail += f"; note: {len(other_failed)} FAILED outside the pipeline ({', '.join(other_failed)})"
+    return (BAD if failed or not pipeline else OK, "flink statements", detail)
 
 
 def check_lightning(dep: Deployment, served: list[str]) -> Row:

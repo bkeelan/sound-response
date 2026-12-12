@@ -103,22 +103,21 @@ def _status_rows(monkeypatch, dep, cli, phases):
 
 
 def test_status_renders_a_mix(monkeypatch, dep):
-    cli = FakeCli(_statements(a="RUNNING", b="STOPPED", c="FAILED"))
+    cli = FakeCli(_statements(**{"sound-a": "RUNNING", "sound-b": "STOPPED", "sound-c": "FAILED"}))
     rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "FAILED"})
     text = status.render(rows)
     assert "✓ environment" in text
     assert "✓ cluster" in text
     assert "✓ compute pool" in text
     assert "✗ source topics     2/3, missing: decisions" in text
-    assert "✗ flink statements  1 RUNNING, 1 STOPPED, 1 FAILED (c)" in text
+    assert "✗ flink statements  1 RUNNING, 1 STOPPED, 1 FAILED (sound-c)" in text
     assert "✗ lightning tables  1/2 ACTIVE, not ready: crews (FAILED)" in text
     assert "✓ RTCE connection" in text
     assert "? agents" in text and "unknown" in text
 
 
 def test_status_all_green(monkeypatch, dep):
-    cli = FakeCli(_statements(a="RUNNING"))
-    cli.statements = _statements(a="RUNNING")
+    cli = FakeCli(_statements(**{"sound-a": "RUNNING"}))
     monkeypatch.setattr(FakeCli, "__call__", FakeCli.__call__)
     rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "ACTIVE"})
     marks = {label: mark for mark, label, _ in rows}
@@ -144,10 +143,35 @@ def test_entry_points_are_registered():
 
 
 def test_status_counts_every_statement_phase(monkeypatch, dep):
-    cli = FakeCli(_statements(a="RUNNING", b="COMPLETED", c="COMPLETED", d="DEGRADED"))
+    cli = FakeCli(
+        _statements(**{"sound-a": "RUNNING", "sound-b": "COMPLETED", "sound-c": "COMPLETED", "sound-d": "DEGRADED"})
+    )
     rows = _status_rows(monkeypatch, dep, cli, {"facilities": "ACTIVE", "crews": "ACTIVE"})
     detail = next(d for _, label, d in rows if label == "flink statements")
     assert detail == "1 RUNNING, 0 STOPPED, 0 FAILED, 2 COMPLETED, 1 DEGRADED"
+
+
+def _statement_row(monkeypatch, dep, **phases):
+    rows = _status_rows(monkeypatch, dep, FakeCli(_statements(**phases)), {"facilities": "ACTIVE", "crews": "ACTIVE"})
+    return next((m, d) for m, label, d in rows if label == "flink statements")
+
+
+def test_status_pipeline_failed_statement_fails_the_row(monkeypatch, dep):
+    mark, detail = _statement_row(monkeypatch, dep, **{"sound-a": "RUNNING", "sound-b": "FAILED"})
+    assert mark == "✗" and "(sound-b)" in detail
+
+
+def test_status_non_pipeline_failed_statement_only_notes(monkeypatch, dep):
+    mark, detail = _statement_row(monkeypatch, dep, **{"sound-a": "RUNNING", "workspace-x": "FAILED"})
+    assert mark == "✓"
+    assert detail.startswith("1 RUNNING, 0 STOPPED, 0 FAILED")
+    assert "note: 1 FAILED outside the pipeline (workspace-x)" in detail
+
+
+def test_status_mixed_failures_fail_on_pipeline_and_note_the_rest(monkeypatch, dep):
+    mark, detail = _statement_row(monkeypatch, dep, **{"sound-a": "FAILED", "spike-1": "FAILED"})
+    assert mark == "✗"
+    assert "1 FAILED (sound-a)" in detail and "outside the pipeline (spike-1)" in detail
 
 
 def test_status_empty_lightning_listing_is_not_reported_as_missing_tables(monkeypatch, dep):
