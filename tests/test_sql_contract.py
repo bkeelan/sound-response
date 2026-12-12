@@ -254,3 +254,23 @@ def test_every_insert_target_carries_both_columns_in_ddl_and_in_every_select_bra
             assert _has_column(columns, column), f"{filename}: {target} DDL lacks {column}"
             for i, branch in enumerate(_branches(stmt)):
                 assert column in _output_columns(branch), f"{filename}: {target} branch {i} lacks {column}"
+
+
+def test_replan_tables_keep_the_drill_columns_and_dispatches_keeps_both_times():
+    tables = _tables()
+    for name in ("stale_dispatches", "replan_requests", "dispatches"):
+        assert re.search(r"source\s+STRING\s+NOT NULL", tables[name][0]), name
+        assert re.search(r"is_drill\s+BOOLEAN\s+NOT NULL", tables[name][0]), name
+    # flagged_at = facility HIGH time, recommended_at = card write time (docs/data-model.md).
+    assert _has_column(tables["dispatches"][0], "flagged_at") and _has_column(tables["dispatches"][0], "recommended_at")
+    assert "PRIMARY KEY" in tables["stale_dispatches"][0] and "PRIMARY KEY" not in tables["replan_requests"][0]
+
+
+def test_every_sql_file_holds_one_statement_with_a_sound_statement_name():
+    main = (ROOT / "terraform" / "sound-response" / "main.tf").read_text(encoding="utf-8")
+    for path in sorted(SQL_DIR.glob("*.sql")):
+        statements = [s for s in _split_statements(_code(path.read_text(encoding="utf-8"))) if s.strip()]
+        assert len(statements) == 1, path.name
+    for path in sorted(SQL_DIR.glob("4[5-9]-*.sql")):
+        block = re.search(rf'statement_name\s*=\s*"([^"]+)"\s*\n\s*statement\s*=\s*file\("[^"]*/{path.name}"\)', main)
+        assert block and block.group(1).startswith("sound-"), path.name

@@ -20,10 +20,14 @@
 -- Option 1 needs a crew and an ETA; option 2 is emitted only when its own crew and ETA parse. NONE means no shelter.
 -- A crew id the agent made up is not caught here (no join back to crews); the candidates list makes it unlikely.
 --
--- recommended_at is the staging time carried from impacted_facilities (Kafka time of the exposure that made the
--- facility HIGH), not CURRENT_TIMESTAMP, to stay in the same clock as facility_state.updated_at.
--- Re-plan hook (not built): a later statement can write the same `key` with status 'SUPERSEDED' and superseded_by;
--- request_id is the staged key, so a re-plan should use a different one (e.g. key || '#2').
+-- flagged_at is impacted_at carried from impacted_facilities (Kafka time of the exposure that made the facility HIGH).
+-- recommended_at is the time this projection runs, i.e. after AI_RUN_AGENT returned: the card's real write time.
+-- CURRENT_TIMESTAMP is allowed here and not in 43-insert-impacted-facilities because this query is append-only
+-- (append table -> LATERAL AI_RUN_AGENT -> projection); Flink rejects it only in an updating result. It is cast to
+-- TIMESTAMP(3) in the session time zone, which this pipeline assumes is UTC (sql/30). If a restart replays the queue,
+-- replayed cards get a new recommended_at but keep their flagged_at.
+-- The re-plan (47) writes the same keys again with status 'SUPERSEDED' and superseded_by; its request_id and new
+-- keys carry '#R1', so they never collide with the ones written here.
 INSERT INTO dispatches
 WITH fresh AS (
   SELECT `key`, facility_id, event_id, `type`, lat, lon, criticality, occupancy, source, is_drill, impacted_at,
@@ -93,6 +97,7 @@ SELECT
   CASE WHEN option_n = 1 THEN eta_1 ELSE eta_2 END AS eta_min,
   CASE WHEN option_n = 1 THEN shelter_1 ELSE shelter_2 END AS shelter_id,
   reason,
-  'OFFERED' AS status, is_drill, source, impacted_at AS recommended_at, CAST(NULL AS STRING) AS superseded_by
+  'OFFERED' AS status, is_drill, source, impacted_at AS flagged_at,
+  CAST(CURRENT_TIMESTAMP AS TIMESTAMP(3)) AS recommended_at, CAST(NULL AS STRING) AS superseded_by
 FROM options
 WHERE option_n = 1 OR (crew_2 IS NOT NULL AND eta_2 IS NOT NULL);

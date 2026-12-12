@@ -415,14 +415,19 @@ class CrewDriver:
             raise ValueError("option_n missing or not an integer")
         if not r.get("is_drill"):
             return None
-        at = _parse_ts(r.get("recommended_at"))
+        # flagged_at (when the facility turned HIGH) is the run-relative time: recommended_at is when the agent's
+        # reply was written, so a restarted dispatch INSERT would re-stamp an earlier run's cards as new. Rows from
+        # before flagged_at existed carry only recommended_at.
+        stamp = "flagged_at" if r.get("flagged_at") is not None else "recommended_at"
+        at = _parse_ts(r.get(stamp))
         # The raw value and run start are logged so a timezone mismatch (naive local time vs UTC) shows in the log.
         if at is None:
             self._warn_once(
                 ("ts", card_id),
-                "DRILL: dispatch %s dropped: unparseable recommended_at %r (run start %s)",
+                "DRILL: dispatch %s dropped: unparseable %s %r (run start %s)",
                 card_id,
-                r.get("recommended_at"),
+                stamp,
+                r.get(stamp),
                 self.start.isoformat(),
             )
             return None
@@ -431,9 +436,10 @@ class CrewDriver:
         if at < self.start:
             self._warn_once(
                 ("ts", card_id),
-                "DRILL: dispatch %s dropped: recommended_at %r is before run start %s",
+                "DRILL: dispatch %s dropped: %s %r is before run start %s",
                 card_id,
-                r.get("recommended_at"),
+                stamp,
+                r.get(stamp),
                 self.start.isoformat(),
             )
             return None

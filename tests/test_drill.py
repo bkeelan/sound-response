@@ -276,6 +276,13 @@ def test_stale_card_from_an_earlier_run_is_ignored(tmp_path):
     assert moves(out, x) == ([], [])
 
 
+def test_card_re_stamped_by_a_restarted_insert_is_still_judged_by_flagged_at(tmp_path):
+    x = NEAREST[0]["crew_id"]
+    replayed = {**card("OLD", x, at_s=270), "flagged_at": START - timedelta(hours=1)}
+    out = drive(tmp_path, FakeSource([(0, replayed)]), wall=lambda: 0.0)
+    assert moves(out, x) == ([], [])
+
+
 def test_fallback_after_the_wall_clock_grace_matches_the_precomputed_pick(tmp_path):
     out = drive(tmp_path, FakeSource([]))
     en_route = [

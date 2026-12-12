@@ -554,3 +554,140 @@ resource "confluent_flink_statement" "insert_dispatches" {
     confluent_rtce_topic.served,
   ]
 }
+
+# ===========================================================================
+# Re-plan when a shelter fills (sql/45-47)
+#
+# Order: stale_dispatches table -> its INSERT (joins dispatches, shelter_inventory, facilities, facility_crew_ranking)
+# -> replan_requests table -> its INSERT (first version per stale card) -> INSERT into dispatches (47, same agent).
+# 47 writes into dispatches, which 45 reads; 45 skips re-planned cards ('#R1' keys) and drops a card once it is
+# SUPERSEDED, so the loop runs at most once per card.
+# ===========================================================================
+
+resource "confluent_flink_statement" "stale_dispatches" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-stale-dispatches"
+  statement      = file("${path.module}/sql/45-table-stale-dispatches.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "stale_dispatches_wait" {
+  triggers_replace = [confluent_flink_statement.stale_dispatches.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_stale_dispatches" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-stale-dispatches"
+  statement      = file("${path.module}/sql/45-insert-stale-dispatches.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.source,
+    terraform_data.catalog_wait,
+    confluent_flink_statement.dispatches,
+    terraform_data.dispatches_wait,
+    confluent_flink_statement.facility_crew_ranking,
+    terraform_data.facility_crew_ranking_wait,
+    confluent_flink_statement.stale_dispatches,
+    terraform_data.stale_dispatches_wait,
+  ]
+}
+
+resource "confluent_flink_statement" "replan_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-replan-requests"
+  statement      = file("${path.module}/sql/46-table-replan-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "replan_requests_wait" {
+  triggers_replace = [confluent_flink_statement.replan_requests.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_replan_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-replan-requests"
+  statement      = file("${path.module}/sql/46-insert-replan-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.insert_stale_dispatches,
+    confluent_flink_statement.replan_requests,
+    terraform_data.replan_requests_wait,
+  ]
+}
+
+# Same agent as 44 and the same Lightning dependency (the agent's shelter query). Starts after 44 so the first
+# agent runs of a deploy are the original dispatches, not re-plans.
+resource "confluent_flink_statement" "insert_replanned_dispatches" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-replanned-dispatches"
+  statement      = file("${path.module}/sql/47-insert-replanned-dispatches.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.dispatch_agent,
+    terraform_data.dispatch_agent_wait,
+    confluent_flink_statement.insert_replan_requests,
+    confluent_flink_statement.insert_dispatches,
+    confluent_rtce_topic.served,
+  ]
+}

@@ -40,8 +40,8 @@ Expiry is event-driven, not clock-driven, because Flink evaluates `CURRENT_TIMES
 | `zone_impact` | upsert | `nws_zone` | `facilities_high`, `facilities_watch`, `people_exposed`, `crews_available`, `shelter_spaces`, `drill_facilities_high`, `real_facilities_high`, `updated_at` |
 | `facility_state_changes` | append | `facility_id` | `facility_id`, `risk`, `top_event_id`, `is_drill`, `source` — `TO_CHANGELOG` of `facility_state` |
 | `impacted_facilities` | append | `facility_id || '>' || top_event_id` | first `HIGH` per facility per event, `impacted_at` |
-| `dispatches` | upsert | `dispatch_id` (= `facility_id || '>' || event_id || '-O' || n`) | `facility_id`, `event_id`, `option_n INT`, `crew_id`, `eta_min INT`, `shelter_id` (nullable), `reason STRING`, `status` (`OFFERED`, `ACCEPTED`, `SUPERSEDED`), `is_drill`, `source`, `recommended_at`, `superseded_by` (nullable) |
-| `stale_dispatches` | append | `dispatch_id` | `stale_reason STRING`, `detected_at`, `is_drill` |
+| `dispatches` | upsert | `dispatch_id` (= `facility_id || '>' || event_id || '-O' || n`) | `facility_id`, `event_id`, `option_n INT`, `crew_id`, `eta_min INT`, `shelter_id` (nullable), `reason STRING`, `status` (`OFFERED`, `ACCEPTED`, `SUPERSEDED`), `is_drill`, `source`, `flagged_at` (facility turned `HIGH`), `recommended_at` (this version written: agent reply processed, or superseded by a re-plan), `superseded_by` (nullable). A re-plan's options are keyed `facility_id || '>' || event_id || '#R1-O' || n` |
+| `stale_dispatches` | upsert | `facility_id || '>' || event_id` (the card) | an `OFFERED` option 1 whose shelter has `available_spaces = 0`: `full_shelter_id`, `stale_reason STRING` (`Shelter S-02 is full`), `detected_at` (shelter `as_of`), `source`, `is_drill`, the facility, its current crew ranking and the old options' columns |
 | `sitreps` | upsert | `nws_zone` | `text STRING`, `facilities_high`, `dispatches_open`, `is_drill`, `written_at` |
 
 Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.55)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.9 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1, or a bridge anomaly during any active exposure; `WATCH` for other `LOW` exposure or an aftershock-swarm zone; else `OK`.
@@ -63,7 +63,7 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 ## Agents
 
 - `dispatch_agent`: per `impacted_facilities` row; tools: RTCE `queryData`; task carries `facility_query`, `crews_query`, `shelters_query`, `nearby_query` (pre-filtered Lightning SQL, ≤ 60 rows each) and `drill=`. Reply: `O1_CREW=;O1_ETA_MIN=;O1_SHELTER=;O2_CREW=;O2_ETA_MIN=;O2_SHELTER=;WHY=` prefixed `DRILL:` when drilling.
-- Re-plan: same agent, per `stale_dispatches` row, task prefixed with `stale_reason`.
+- Re-plan: same agent and reply format, once per stale card (first version of each `stale_dispatches` row, queued in the append table `replan_requests`, key `<card>#R1`), task prefixed with `stale_reason` and the full shelter to avoid, with the facility's current crew ranking. One statement (sql/47) writes the new options `OFFERED` under `<card>#R1-O<n>` and rewrites the old options `SUPERSEDED` with `superseded_by` set to the replacing key. Re-planned cards are not re-planned again.
 - `sitrep_agent`: per `nws_zone` when `zone_impact` or `dispatches` change (debounced 2 min); reply is one paragraph prefixed `DRILL:` when drilling.
 
 ## Amendments from the first SQL pass (2026-12-10)
