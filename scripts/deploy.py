@@ -180,6 +180,10 @@ def _deploy(root, targets) -> None:
         if not run_terraform(env_path):
             print(f"\nDeployment failed at {env}. Stopping.")
             sys.exit(1)
+        if env == "core":
+            # The lab's CREATE TOOL statement names `rtce-connection` and fails if it is missing, so the
+            # connection must exist before the lab root is applied, not after (_finish repeats this idempotently).
+            _prepare_agent_connection(root)
     print("\n✓ All deployments completed successfully!")
 
 
@@ -361,6 +365,17 @@ def _finish(root) -> None:
         print("⚠ No Global API key yet. Rerun `uv run deploy` to try again.")
     _create_agent_connection(root)
     _print_env_name(root)
+
+
+def _prepare_agent_connection(root) -> None:
+    """Global API key and `rtce-connection` right after core exists, ahead of the lab's agent statements."""
+    print("\n=== Preparing the RTCE connection for the agents ===")
+    creds_file = root / "credentials.env"
+    creds = dotenv_values(str(creds_file))
+    if not setup_rtce.ensure_global_key(creds_file, creds):
+        print("⚠ No Global API key yet; the agent tool statement will fail until the connection exists.")
+        return
+    _create_agent_connection(root)
 
 
 def _create_agent_connection(root) -> bool:
