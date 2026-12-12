@@ -21,7 +21,7 @@ Everything here is DRILL / SIMULATED data except the two public hazard feeds (US
 uv run deploy
 ```
 
-Deploy prints the cost reminder, applies `terraform/core` (environment, Standard cluster, Flink pool capped at 10 CFU, service accounts, keys), then `terraform/sound-response` (source tables, the Flink pipeline, Lightning Tables). It then saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection.
+Deploy prints the cost reminder, applies `terraform/core` (environment, Standard cluster, Flink pool capped at 20 CFU, service accounts, keys), then `terraform/sound-response` (source tables, the Flink pipeline, Lightning Tables). It then saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection.
 
 Expect four pauses of 60 s in the Terraform output (`catalog_wait`, `facility_exposure_wait`, `facility_state_wait`, `zone_impact_wait`). A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, and reading it too early fails. The waits are deliberate.
 

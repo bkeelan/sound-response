@@ -147,7 +147,7 @@ The whole budget is a signup credit, so know what is billing. Prices are on the 
 
 | State | What is billed |
 | --- | --- |
-| Running | Flink statements and the compute pool (per CFU-hour while statements run; the pool is capped at 10 CFU), plus the Kafka cluster. |
+| Running | Flink statements and the compute pool (per CFU-hour while statements run; the pool is capped at 20 CFU), plus the Kafka cluster. |
 | Paused (statements stopped, e.g. `uv run stop`) | The Kafka cluster still bills; Flink statement compute does not. |
 | Down (`uv run destroy`) | Nothing. |
 

@@ -152,8 +152,9 @@ resource "confluent_flink_compute_pool" "flinkpool-main" {
   display_name = local.display_name["compute-pool"]
   cloud        = local.cloud_provider
   region       = local.region
-  # Capped at 10 CFU to bound spend on a demo-sized pool; raise it if statements stall waiting for capacity.
-  max_cfu = 10
+  # Capped at 20 CFU to bound spend; the full pipeline with the re-plan statements needs more than 10 (at 10 the
+  # agent statement stays PENDING). Billing is per CFU used, not per CFU of cap.
+  max_cfu = 20
   environment {
     id = local.env_id
   }
