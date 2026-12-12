@@ -56,6 +56,16 @@ const clock = (t) => new Date(t).toISOString().slice(11, 19) + " UTC";
 // Name lookups refreshed every poll, so cards and tooltips read as names rather than IDs.
 const lookup = { facilities: new Map(), shelters: new Map(), crews: new Map(), hazards: new Map() };
 const facilityName = (id) => lookup.facilities.get(id)?.name || id;
+// For the one-line "Same crew also recommended at" note only: drops a generic suffix when no other facility name starts with what is
+// left ("Sandpiper Cove" would be ambiguous if a "Sandpiper Cove Substation" existed). The full name goes in a title.
+// Shelters keep their suffix: "Umber" alone does not read as a place people are sent.
+const GENERIC_SUFFIX = / Health Clinic$/;
+function shortName(id) {
+  const name = facilityName(id), short = name.replace(GENERIC_SUFFIX, "");
+  if (short === name) return name;
+  for (const f of lookup.facilities.values()) if (f.name !== name && (f.name === short || f.name.startsWith(short + " "))) return name;
+  return short;
+}
 function drillTag(row) { return row.is_drill ? [" ", el("span", "DRILL", "drill-tag")] : []; }
 
 function drawFacilities(rows) {
@@ -96,6 +106,9 @@ function drawHazards(rows) {
 // the facility is always ringed and each crew on offer gets a line of its own style; a card must never look inert.
 const focus = { hover: null, pinned: null, card: null }; // pinned: facility id (map), card: card key (which card is lit)
 let focusRing = null, ringFor = null;
+// card key -> open, set only by the operator's own click on a "Re-planned" summary; without one the history follows the
+// pin. Kept across the 5 s redraw, which rebuilds every card.
+const historyOpen = new Map();
 const offeredAt = new Map(); // facility_id -> crew_ids with an open offer there, rebuilt with the cards
 // Pins by card, not facility: a facility can have a card per event, and only the one clicked is lit. The map fit and
 // the lines are per facility. Called by a card, its button, a marker or Esc; never by hover or a poll.
@@ -106,6 +119,8 @@ function setPinned(fid, key = null) {
     const on = !!focus.card && c.dataset.card === focus.card;
     c.classList.toggle("pinned", on);
     c.querySelector(".pin-btn")?.setAttribute("aria-pressed", String(on));
+    const h = c.querySelector("details.history");
+    if (h && !historyOpen.has(c.dataset.card)) h.open = on;
   }
   if (fid) fitFocus(fid);
 }
@@ -261,27 +276,37 @@ async function decide(d, action) {
   document.getElementById("dispatch-" + d.dispatch_id)?.closest(".card")?.querySelector(".pin-btn")?.focus({ preventScroll: true });
   return true;
 }
+const shelterName = (id) => lookup.shelters.get(id)?.name || id;
+const shelterFull = (id) => lookup.shelters.get(id)?.available_spaces === 0;
 const optionLabel = (n) => n === 1 ? "Recommended crew" : n === 2 ? "Alternate crew" : "Option " + n;
 const chip = (text, cls) => el("span", text, "chip " + cls);
 // ctx: crew_id -> open cards offering it; taken: crews accepted on some card in this browser.
-function optionRow(d, shown, ctx) {
+// cardShelter: the shelter every live option shares, shown once on the card; an option repeats only a different one.
+function optionRow(d, shown, ctx, cardShelter) {
   const superseded = d.status === "SUPERSEDED";
   const row = el("div", null, superseded ? "option superseded" : "option");
   row.id = "dispatch-" + d.dispatch_id;
-  const shelter = d.shelter_id ? `, shelter: ${lookup.shelters.get(d.shelter_id)?.name || d.shelter_id}` : "";
+  const shelter = d.shelter_id && d.shelter_id !== cardShelter ? `, shelter: ${shelterName(d.shelter_id)}` : "";
   const crew = lookup.crews.get(d.crew_id);
-  // The struck part is its own span so the "Replaced by" link beside it is not struck through.
-  const main = el("span", null, "option-main");
-  main.append(el("span", superseded ? "Withdrawn" : optionLabel(d.option_n), "opt-label"),
-    ` ${CREW_TYPES[crew?.type] || "Crew"} ${d.crew_id}, ${d.eta_min} min away${shelter}`);
-  row.append(main);
-  if (!["OFFERED", "SUPERSEDED"].includes(d.status)) row.append(" ", el("span", words(d.status), "status-" + String(d.status).toLowerCase()));
-  if (!superseded && crewWorking(d)) row.append(" ", chip("Crew " + words(crew.status), "working"));
-  if (!superseded && d.shelter_id && lookup.shelters.get(d.shelter_id)?.available_spaces === 0) row.append(" ", chip("shelter full", "warn"));
+  // Two columns, label and body, so wrapped crew text lines up under itself. The struck part is its own span so the
+  // "Replaced by" link beside it is not struck through. The trailing space keeps innerText reading "label crew".
+  const body = el("span", null, "option-body");
+  const main = el("span", `${CREW_TYPES[crew?.type] || "Crew"} ${d.crew_id}, ${d.eta_min} min away${shelter}`, "option-main");
+  const notes = el("span", null, "option-notes");
+  body.append(main, notes);
+  row.append(el("span", superseded ? "Withdrawn" : optionLabel(d.option_n), "opt-label"), " ", body);
+  const add = (...n) => notes.append(" ", ...n);
+  if (!["OFFERED", "SUPERSEDED"].includes(d.status)) add(el("span", words(d.status), "status-" + String(d.status).toLowerCase()));
+  if (!superseded && crewWorking(d)) add(chip("Crew " + words(crew.status), "working"));
+  if (!superseded && shelter && shelterFull(d.shelter_id)) add(chip("shelter full", "warn"));
   if (d.status === "OFFERED" && !crewWorking(d)) {
     const others = (ctx.offered.get(d.crew_id) || []).filter((g) => g !== d.facility_id);
-    if (ctx.taken.get(d.crew_id) && ctx.taken.get(d.crew_id) !== d.facility_id) row.append(" ", chip("crew taken", "warn"));
-    else if (others.length) row.append(" ", chip("also offered for " + facilityName(others[0]) + (others.length > 1 ? ` +${others.length - 1}` : ""), "note"));
+    if (ctx.taken.get(d.crew_id) && ctx.taken.get(d.crew_id) !== d.facility_id) add(chip("crew taken", "warn"));
+    else if (others.length) {
+      const note = chip("Same crew also recommended at: " + shortName(others[0]) + (others.length > 1 ? ` +${others.length - 1}` : ""), "note offered");
+      note.title = "Same crew also recommended at: " + others.map(facilityName).join(", ");
+      add(note);
+    }
   }
   if (superseded && d.superseded_by) {
     // The replacement can be missing from this poll (not yet in Lightning, or past the 200-row window): no dead link.
@@ -292,9 +317,26 @@ function optionRow(d, shown, ctx) {
       ref.href = "#dispatch-" + encodeURIComponent(d.superseded_by);
       ref.onclick = (e) => { e.preventDefault(); document.getElementById("dispatch-" + d.superseded_by)?.scrollIntoView({ block: "nearest" }); };
     }
-    row.append(" ", ref);
+    add(ref);
   }
   return row;
+}
+// A card that needs no decision collapses to its name, tags and this line (the rest is hidden by CSS, shown when the
+// card is pinned): every live option's crew is already working the facility or accepted on another card, or nothing
+// is open. A decision recorded here does not collapse the card, so the result line stays under the pointer.
+function settledLine(g, ctx) {
+  const live = g.rows.filter((d) => d.status !== "SUPERSEDED");
+  const line = (text) => el("div", text, "status-line");
+  if (!g.open) return line(live.length ? "No open recommendation" : "All options withdrawn");
+  const working = live.find((d) => crewWorking(d));
+  if (working) {
+    const crew = lookup.crews.get(working.crew_id);
+    return line(`Crew ${words(crew.status)}: ${CREW_TYPES[crew.type] || "Crew"} ${working.crew_id}`);
+  }
+  const taken = (d) => ctx.taken.get(d.crew_id) && ctx.taken.get(d.crew_id) !== d.facility_id;
+  const offered = live.filter((d) => d.status === "OFFERED");
+  if (offered.length && offered.every(taken)) return line("Crew taken: every offered crew was accepted on another card");
+  return null;
 }
 // One control line per card: the options share a reason and the operator picks one crew, so a line per option doubles the card.
 // One phrase, so a screen reader reads it as one sentence. Nothing reads the decisions topic yet, so "recorded" is
@@ -319,7 +361,8 @@ function decisionLine(g, ctx) {
   // Reject goes against the lead (lowest-numbered) offer; the POST payload is per dispatch key either way.
   // All of the card's buttons lock while the request is in flight, so a double click cannot record twice.
   const act = (d, action, text, disabled) => {
-    const b = el("button", text);
+    const b = el("button", text, action === "ACCEPT" && d.option_n === Math.min(...offered.map((o) => o.option_n)) ? "primary" : null);
+    b.type = "button";
     b.disabled = !!disabled;
     b.onclick = async () => {
       const all = [...btns.querySelectorAll("button")], was = all.map((x) => x.disabled);
@@ -357,12 +400,15 @@ function drawDispatches(rows) {
   if (focus.card && !groups.some((g) => g.key === focus.card)) setPinned(null);
   // The redraw replaces every card, which would drop keyboard focus from the pin button the operator just used.
   const active = document.activeElement;
-  const refocus = active?.classList?.contains("pin-btn") ? active.closest(".card")?.dataset.card : null;
+  const refocusSel = active?.classList?.contains("pin-btn") ? ".pin-btn" : active?.matches?.("details.history > summary") ? "details.history > summary" : null;
+  const refocus = refocusSel ? active.closest(".card")?.dataset.card : null;
   const events = new Set(groups.map((g) => g.event_id));
   fillPanel($("dispatches"), groups.map((g) => {
     const f = lookup.facilities.get(g.facility_id);
     const lit = focus.card === g.key;
-    const c = el("div", null, "card" + (g.open ? "" : " superseded") + (lit ? " pinned" : ""));
+    // prio-N draws the priority stripe; the chip still says the word, so colour is never the only carrier.
+    const status = settledLine(g, ctx);
+    const c = el("div", null, "card" + (f ? " prio-" + f.criticality : "") + (g.open ? "" : " superseded") + (status ? " settled" : "") + (lit ? " pinned" : ""));
     c.id = "card-" + g.key;
     c.dataset.facility = g.facility_id;
     c.dataset.card = g.key;
@@ -371,7 +417,7 @@ function drawDispatches(rows) {
     const toggle = () => (focus.card === g.key ? setPinned(null) : setPinned(g.facility_id, g.key));
     // The card body is a mouse convenience; keyboard and screen-reader users get the button in the header. Clicks
     // on the decision buttons and the pin button are their own.
-    c.onclick = (e) => { if (e.target.tagName !== "BUTTON" && e.target.tagName !== "A") toggle(); };
+    c.onclick = (e) => { if (e.target.tagName !== "BUTTON" && e.target.tagName !== "A" && !e.target.closest("summary")) toggle(); };
     const pin = el("button", "Show on map", "pin-btn");
     pin.type = "button";
     pin.setAttribute("aria-pressed", String(lit));
@@ -380,20 +426,50 @@ function drawDispatches(rows) {
     // The reply carries one reason for both options, so it is shown once, from the best live option.
     const lead = g.rows.find((d) => d.status !== "SUPERSEDED") || g.rows[0];
     const hazard = lookup.hazards.get(g.event_id);
-    const head = el("div", null, "card-head");  // chip first so it can never wrap alone under a long name
-    head.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
-      ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit"), chip(FACILITY_TYPES[f.type] || f.type, "type")] : []),
-      ...(g.rows.some((d) => d.status === "SUPERSEDED") ? [chip("Re-planned", "note")] : []),
+    // Two rows: the name and the one control that is always there, then the tags and head count. The name leads because it is what
+    // the operator scans for; DRILL leads the tag row, so it is still the first thing on every card's left edge.
+    const head = el("div", null, "card-head");
+    const top = el("div", null, "card-top");
+    top.append(el("b", f?.name || g.facility_id, "card-title"), pin);
+    const tags = el("div", null, "card-tags");
+    tags.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
+      ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit")] : []),
       ...(events.size > 1 ? [chip(hazard?.magnitude != null ? `M${hazard.magnitude} ${words(hazard.kind)}` : eventLabel(g.event_id), "event")] : []),
-      el("b", f?.name || g.facility_id, "card-title"),
-      ...(f?.occupancy ? [el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : []),
-      pin, el("span", "Pinned \u00b7 Esc to unpin", "pin-cue"));
+      // Type and head count wrap as one unit, so a line break never splits "Clinic" from its people.
+      ...(f ? [el("span", null, "facts")] : []).map((x) => (x.append(chip(FACILITY_TYPES[f.type] || f.type, "type"),
+        ...(f.occupancy ? [" \u00b7 ", el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : [])), x)),
+      ...(g.rows.some((d) => d.status === "SUPERSEDED") ? [chip("Re-planned", "note")] : []),
+      el("span", "Pinned \u00b7 Esc to unpin", "pin-cue"));
+    head.append(top, tags);
+    const live = g.rows.filter((d) => d.status !== "SUPERSEDED");
+    const shared = live.length && live.every((d) => d.shelter_id && d.shelter_id === live[0].shelter_id) ? live[0].shelter_id : null;
+    const options = el("div", null, "options");
+    options.append(...live.map((d) => optionRow(d, shown, ctx, shared)));
+    const facts = live.length ? [options] : [];
+    // Withdrawn options are history: one click away, open while the card is pinned, the operator's choice remembered.
+    const gone = g.rows.filter((d) => d.status === "SUPERSEDED");
+    let history = null;
+    if (gone.length) {
+      history = el("details", null, "history");
+      history.open = historyOpen.has(g.key) ? historyOpen.get(g.key) : lit;
+      const sum = el("summary", `Re-planned: ${gone.length} earlier option${gone.length > 1 ? "s" : ""} withdrawn`);
+      sum.onclick = () => historyOpen.set(g.key, !history.open);
+      history.append(sum, ...gone.map((d) => optionRow(d, shown, ctx, shared)));
+    }
+    if (shared) {
+      const s = el("div", null, "shelter-line");
+      s.append(el("span", "Occupants to shelter: ", "fact-label"), shelterName(shared),
+        ...(shelterFull(shared) ? [" ", chip("shelter full", "warn")] : []));
+      facts.push(s);
+    }
+    // After the options: the reason supports a choice the operator reads first, and is always shown in full because
+    // it is the evidence of what the agent weighed.
     const why = el("div", null, "why");
     why.append(el("b", "Agent\u2019s reason: ", "why-label"), readableReason(lead.reason));
-    c.append(head, why, ...g.rows.map((d) => optionRow(d, shown, ctx)), ...[decisionLine(g, ctx)].filter(Boolean));
+    c.append(head, ...(status ? [status] : []), ...facts, why, ...[history, decisionLine(g, ctx)].filter(Boolean));
     return c;
   }), "No agent recommendations yet.");
-  if (refocus) [...document.querySelectorAll("#dispatches .card")].find((c) => c.dataset.card === refocus)?.querySelector(".pin-btn")?.focus({ preventScroll: true });
+  if (refocus) [...document.querySelectorAll("#dispatches .card")].find((c) => c.dataset.card === refocus)?.querySelector(refocusSel)?.focus({ preventScroll: true });
   // Announce counts only when they change: the redraw itself must stay silent or every poll would re-read the list.
   awaitingCards = groups.filter((g) => g.rank === 0).length;
   const replanned = groups.filter((g) => g.rows.some((d) => d.status === "SUPERSEDED")).length;

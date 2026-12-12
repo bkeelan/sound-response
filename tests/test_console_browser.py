@@ -224,7 +224,8 @@ def test_replaced_by_links_resolve_and_missing_targets_are_plain_text(open_conso
         if option["link"]:
             assert page.evaluate("h => !!document.getElementById(decodeURIComponent(h.slice(1)))", option["link"])
     assert options["dispatch-F-1>Q1-O1"]["link"] == "#dispatch-F-1%3EQ1-O2"
-    assert page.locator("[id='dispatch-F-1>Q1-O1'] a.replaced-by").inner_text() == "Replaced by crew C-02 (re-plan)"
+    # Withdrawn rows sit in a closed <details>: not rendered, so read the text, not the rendered text.
+    assert page.locator("[id='dispatch-F-1>Q1-O1'] a.replaced-by").text_content() == "Replaced by crew C-02 (re-plan)"
     assert options["dispatch-F-3>Q1-O1"]["link"] is None
     assert options["dispatch-F-3>Q1-O1"]["plain"] == "Replacement not shown"
     assert problems == []
@@ -278,11 +279,15 @@ def test_a_crew_offered_on_two_cards_is_flagged_and_taken_after_an_accept(open_c
         _dispatch("F-2", 1, at="2026-01-15T18:02:00.000Z"),  # same crew C-01 on both
     ]
     page, problems = open_console("twice", feed)
-    assert "also offered for F-2" in page.locator("[id='dispatch-F-1>Q1-O1']").inner_text()
+    note = page.locator("[id='dispatch-F-1>Q1-O1'] .chip.offered")
+    assert note.inner_text() == "Same crew also recommended at: F-2"
+    assert note.get_attribute("title") == "Same crew also recommended at: F-2"
     page.locator("[id='card-F-1>Q1']").get_by_role("button", name="Accept recommended").click()
     page.wait_for_function("document.querySelector(\"[id='card-F-1>Q1'] .sent\")")
-    assert "crew taken" in page.locator("[id='dispatch-F-2>Q1-O1']").inner_text()
-    assert page.locator("[id='card-F-2>Q1']").get_by_role("button", name="Accept recommended").is_disabled()
+    # F-2's only crew is now taken, so it needs no decision: collapsed to its status line, the option row kept.
+    assert "Crew taken" in page.locator("[id='card-F-2>Q1'] .status-line").inner_text()
+    assert "crew taken" in page.locator("[id='dispatch-F-2>Q1-O1']").text_content()
+    assert page.locator("[id='card-F-2>Q1'] .decide button").first.is_disabled()  # hidden by the collapse, still locked
     assert problems == []
 
 
@@ -496,8 +501,11 @@ def test_first_load_of_the_replay_fits_the_map_and_shows_the_banner(open_console
     page.evaluate("poll()")  # a later poll keeps the fit and the status
     assert "update failed" not in page.locator("#status").inner_text()
     text = page.locator("#dispatches").inner_text()
-    assert "Re-planned" in text and "Withdrawn" in text and "criticality-" not in text
-    assert page.locator("#dispatches a.replaced-by").first.inner_text().startswith("Replaced by crew C-")
+    assert "Re-planned" in text and "criticality-" not in text
+    # The replay's re-planned cards all have a crew working, so they are collapsed: their history is in the DOM only.
+    assert "earlier option" in page.locator("#dispatches details.history > summary").first.text_content()
+    assert page.locator("#dispatches .option.superseded .opt-label").first.text_content() == "Withdrawn"
+    assert page.locator("#dispatches a.replaced-by").first.text_content().startswith("Replaced by crew C-")
     assert "Awaiting decision" in page.locator("#headline .kpi.todo").inner_text()
     assert problems == []
 
@@ -558,4 +566,42 @@ def test_after_the_drill_hazards_expire_the_cards_keep_the_banner_count_and_even
     chips = page.locator("#dispatches .chip.event").all_inner_texts()
     assert chips and all(t.startswith("Quake ") for t in chips) and not any("DRILL-" in t for t in chips)
     assert not [t for t in page.evaluate("window.__statuses") if t.startswith("update failed")]
+    assert problems == []
+
+
+def test_withdrawn_history_opens_on_pin_and_keeps_its_state_and_focus_across_the_redraw(open_console):
+    page, problems = open_console("history", FEED)
+    card = page.locator("[id='card-F-1>Q1']")
+    history = card.locator("details.history")
+    assert history.locator("summary").inner_text() == "Re-planned: 2 earlier options withdrawn"
+    assert history.evaluate("d => d.open") is False  # closed until the card is pinned
+    card.locator(".pin-btn").click()
+    assert history.evaluate("d => d.open") is True
+    history.locator("summary").focus()
+    page.keyboard.press("Enter")  # the operator closes it while pinned
+    page.evaluate("poll()")  # the redraw rebuilds every card
+    history = page.locator("[id='card-F-1>Q1'] details.history")
+    assert history.evaluate("d => d.open") is False
+    assert page.evaluate("document.activeElement.matches('details.history > summary')")
+    assert page.evaluate("focus.pinned") == "F-1"  # the summary click is not a card click
+    assert problems == []
+
+
+def test_a_card_with_a_crew_already_working_collapses_to_one_status_line_and_expands_when_pinned(open_console):
+    page, problems = open_console(
+        "settled",
+        [_dispatch("F-009", 1)],
+        crews=[
+            (
+                "C-01",
+                {"type": "MEDICAL", "status": "EN_ROUTE", "lat": 47.3, "lon": -122.4, "assigned_facility_id": "F-009"},
+            )
+        ],
+    )
+    card = page.locator("[id='card-F-009>Q1']")
+    assert card.locator(".status-line").inner_text() == "Crew en route: Medical crew C-01"
+    assert card.locator(".drill-tag").is_visible() and card.locator(".chip.crit").is_visible()
+    assert not card.locator(".options").is_visible() and not card.locator(".why").is_visible()
+    card.locator(".pin-btn").click()
+    assert card.locator(".options").is_visible() and card.locator(".why").is_visible()
     assert problems == []

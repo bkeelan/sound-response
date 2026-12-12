@@ -1,5 +1,5 @@
-:root { --muted:#59606a; --ok:#2e8b57; --watch:#d9a400; --high:#c62828; --drill:#6a1b9a; --bg:#f4f5f7; --fg:#1d232b; --card:#fff; }
-@media (prefers-color-scheme: dark) { :root { --muted:#aab1bd; --bg:#161a20; --fg:#e6e9ee; --card:#202630; } }
+:root { --accent:#1565c0; --on-accent:#fff; --line:#d5d9e0; --btn:#f4f5f7; --btn-line:#8a929e; --prio-critical:#b71c1c; --prio-important:#7a5c00; --muted:#59606a; --ok:#2e8b57; --watch:#d9a400; --high:#c62828; --drill:#6a1b9a; --bg:#f4f5f7; --fg:#1d232b; --card:#fff; }
+@media (prefers-color-scheme: dark) { :root { --muted:#aab1bd; --bg:#161a20; --fg:#e6e9ee; --card:#202630; --accent:#90caf9; --on-accent:#0d1b2a; --line:#394250; --btn:#2b3340; --btn-line:#7d8796; --prio-critical:#ff8a80; --prio-important:#ffd54f; } }
 * { box-sizing: border-box; }
 body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; height:100vh; }
 #drill-banner { background:var(--drill); color:#fff; font-weight:700; text-align:center; padding:6px; letter-spacing:.04em; }
@@ -13,15 +13,9 @@ aside section { background:var(--card); border-radius:6px; padding:8px; }
 .kpi { background:var(--card); border-radius:6px; padding:4px 10px; min-width:110px; }
 .kpi b { display:block; font-size:18px; } .kpi span { font-size:11px; opacity:.75; }
 .zone-row { border-bottom:1px solid #8883; padding:3px 0; font-size:12px; }
-.card-title { font-size:13px; } .meta { opacity:.75; }
-.option { padding:2px 0 2px 8px; }
-.opt-label { font-weight:700; }
-.decide-label, .sent { font-style:italic; opacity:.8; margin-right:4px; }
-.legend { background:var(--card); color:var(--fg); padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.6; }
+ .legend { background:var(--card); color:var(--fg); padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.6; }
 .offer-sw { display:inline-block; width:18px; border-top:2px dotted #ef6c00; margin:0 4px 3px 8px; }
 .route-sw { display:inline-block; width:18px; border-top:2px dashed #1565c0; margin:0 4px 3px 8px; }
-.card { border-bottom:1px solid #8883; padding:4px 0; font-size:12px; }
-.card button { margin-right:4px; }
 .empty { opacity:.75; font-style:italic; }
 .drill-tag { background:var(--drill); color:#fff; border-radius:3px; padding:0 4px; font-size:11px; font-weight:700; }
 footer { padding:4px 12px; font-size:12px; opacity:.8; }
@@ -33,31 +27,18 @@ footer { padding:4px 12px; font-size:12px; opacity:.8; }
 .ring-sw { display:inline-block; width:10px; height:10px; border:3px solid #00838f; border-radius:50%; margin:0 6px 0 8px; }
 .crew-icon { background:#1565c0; border:2px solid #fff; width:14px; height:14px; transform:rotate(45deg); }
 .drill-label { display:inline-block; transform:translate(-50%,-50%); color:var(--drill); font-weight:700; font-size:11px; background:#fffd; padding:0 3px; border-radius:3px; white-space:nowrap; }
-.card .why { font-style:italic; }
 .card.superseded { color:var(--muted); } .card.superseded .meta { opacity:1; }
-.card.superseded .card-title, .card.superseded .why, .option.superseded .option-main { text-decoration:line-through; }
+.card.superseded .card-title, .card.superseded .why, .option.superseded .option-main, .option.superseded .opt-label { text-decoration:line-through; }
 .status-superseded { font-weight:700; }
-.card-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; }
-.decide { padding:3px 0 0 8px; }
-.decide-btns { display:flex; flex-wrap:wrap; gap:4px; margin-top:2px; }
-.decide-btns button { font-size:12px; padding:3px 8px; white-space:nowrap; }
 .chip { display:inline-block; border-radius:8px; padding:0 6px; font-size:11px; border:1px solid #8886; white-space:nowrap; }
-.chip.crit { font-weight:700; } .chip.working { background:#1565c0; color:#fff; border-color:#1565c0; }
-.chip.warn { background:#b71c1c22; border-color:#b71c1c; } .chip.note { font-style:italic; }
-.card { cursor:pointer; } .card.pinned { outline:2px solid #1565c0; outline-offset:2px; }
 .legend summary { cursor:pointer; font-weight:700; }
 .dot.ok { width:7px; height:7px; } .dot.watch { width:10px; height:10px; } .dot.high { width:14px; height:14px; }
 .skip { position:absolute; left:-999px; } .skip:focus { left:8px; top:8px; background:#fff; color:#000; padding:6px; z-index:2000; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
 #lede { flex-basis:100%; margin:0; font-size:12px; color:var(--muted); }
 .kpi.todo { background:var(--high); color:#fff; } .kpi.todo b { font-size:22px; } .kpi.todo span { opacity:1; }
-.pin-btn { margin-left:auto; font-size:11px; padding:1px 6px; }
-.pin-btn[aria-pressed="true"] { background:#1565c0; color:#fff; border-color:#1565c0; }
-.pin-cue { display:none; font-size:11px; font-weight:700; color:#1565c0; }
 .card.pinned .pin-cue { display:inline; }
 .chip.event { background:#6a1b9a22; border-color:var(--drill); }
-.why-label { font-style:normal; }
-@media (prefers-color-scheme: dark) { .card.pinned { outline-color:#90caf9; } .pin-cue { color:#90caf9; } }
 @media (max-width: 800px) {
   body { height:auto; }
   main { flex-direction:column; }
@@ -69,3 +50,56 @@ a.replaced-by { color:#0b57d0; }
 @media (prefers-color-scheme: dark) { a.replaced-by { color:#8ab4f8; } }
 @media (hover: none) { .card.pinned .pin-cue { display:none; } }
 @media (max-width: 480px) { header { flex-direction:column; gap:2px; } #lede { flex-basis:auto; } }
+/* Dispatch card. Hierarchy: name, then the crews and the decision; tags, shelter and reason are supporting text. */
+.card { cursor:pointer; display:flex; flex-direction:column; gap:3px; padding:8px 4px 9px 10px; font-size:12px; line-height:1.28;
+  border-bottom:1px solid var(--line); border-left:3px solid transparent; }
+/* The stripe repeats the Priority word in colour; --prio-text is the text-contrast version of the same hue. */
+.card.prio-1 { border-left-color:var(--high); --prio:var(--prio-critical); } .card.prio-2 { border-left-color:var(--watch); --prio:var(--prio-important); }
+.card.prio-3 { border-left-color:var(--btn-line); }
+.card.pinned { outline:2px solid var(--accent); outline-offset:-1px; border-radius:4px; }
+.card-top { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.card-title { font-size:14px; font-weight:650; line-height:1.25; } .meta { color:var(--muted); } .facts { white-space:nowrap; color:var(--muted); }
+.card-tags { display:flex; flex-wrap:wrap; align-items:center; gap:3px 6px; font-size:11px; }
+.chip { display:inline-block; border-radius:8px; padding:0 6px; font-size:11px; white-space:nowrap; border:1px solid transparent; }
+.chip.crit { font-weight:700; padding:0; color:var(--prio, var(--fg)); }
+.chip.type, .chip.note { padding:0; color:var(--muted); } .chip.note { font-weight:600; }
+.chip.working { background:var(--accent); color:var(--on-accent); }
+.chip.warn { background:#b71c1c1f; border-color:#b71c1c; }
+.pin-btn, .decide-btns button { font:inherit; color:var(--fg); background:var(--btn); border:1px solid var(--btn-line); border-radius:4px; cursor:pointer; }
+.pin-btn { flex:none; font-size:11px; padding:1px 8px; }
+.pin-btn[aria-pressed="true"] { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.pin-cue { display:none; margin-left:auto; font-weight:700; color:var(--accent); }
+.card.pinned .pin-cue { display:inline; }
+/* Hanging indent: the crew text lines up after the label and wraps under itself, not under the label. */
+.options { display:flex; flex-direction:column; gap:2px; }
+/* minmax(0,1fr): a plain 1fr track grows to the one-line note's min-content and overflows the card at 320 px. */
+.option { display:grid; grid-template-columns:8.2rem minmax(0,1fr); column-gap:6px; align-items:baseline; }
+.option-body { min-width:0; }
+.opt-label { white-space:nowrap; font-size:11px; font-weight:700; color:var(--muted); }
+.option:not(.superseded):first-child .opt-label { color:var(--fg); }
+.option-notes .chip.note { font-style:normal; font-weight:400; white-space:normal; }
+.option.superseded { color:var(--muted); }
+.option.superseded .opt-label { font-weight:600; }
+.shelter-line { color:var(--fg); } .fact-label { color:var(--muted); }
+.why { color:var(--muted); }
+.why-label { color:var(--fg); font-weight:600; }
+.decide { margin-top:2px; }
+.decide-label, .sent { font-size:11px; color:var(--muted); }
+.decide-btns { display:flex; flex-wrap:wrap; gap:6px; margin-top:2px; }
+.decide-btns button { font-size:12px; padding:3px 8px; white-space:nowrap; }
+.decide-btns button.primary { background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+.decide-btns button:disabled { opacity:.55; cursor:not-allowed; }
+.card button:focus-visible, .card a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+/* Withdrawn history: a native disclosure, so keyboard and screen readers get expanded/collapsed for free. */
+.history > summary { cursor:pointer; color:var(--muted); font-size:11px; font-weight:600; width:max-content; max-width:100%; }
+.history > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
+.history[open] > summary { margin-bottom:2px; }
+.history .option { margin-top:1px; }
+/* One line with an ellipsis; the title holds every facility the crew is offered for. */
+.option-notes { display:block; } .option-notes .chip.offered { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* Needs no decision: name, tags and one status line until pinned. */
+.status-line { font-weight:600; }
+.card.settled:not(.pinned) > :not(.card-head, .status-line) { display:none; }
+.card.settled { padding-top:6px; padding-bottom:7px; }
+/* Expanded by a pin, the option's own "Crew en route" chip says it; the summary line would repeat it. */
+.card.settled.pinned:has(.options) > .status-line { display:none; }
