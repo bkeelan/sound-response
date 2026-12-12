@@ -215,18 +215,85 @@ function drawShelters(rows) {
   }
 }
 
-function drawZones(rows) {
-  // A zone with nothing HIGH or WATCH is noise; the rest read as one line each, most people exposed first.
-  const busy = rows.filter((z) => (z.facilities_high ?? 0) + (z.facilities_watch ?? 0) > 0)
-    .sort((x, y) => (y.people_exposed ?? 0) - (x.people_exposed ?? 0));
-  fillPanel($("zones"), busy.map((z) => {
-    const t = el("div", null, "zone-row");
-    t.append(el("b", zoneLabel(z.nws_zone)),
-      ` ${z.facilities_high ?? 0} high, ${z.facilities_watch ?? 0} elevated, ${(z.people_exposed ?? 0).toLocaleString("en-US")} people in affected area, ` +
-      `${z.crews_available ?? 0} crews free, ${z.shelter_spaces ?? 0} shelter spaces`, ...drillTag(z));
-    return t;
-  }), "No zone has facilities at risk.");
+// Zone briefings: the zone facts come from the main poll, the report from pollSitreps(); each redraw uses the last
+// copy of the other, so the facts render even when the sitreps never load. Only the contents of #zones are replaced,
+// so the <details> keeps the operator's open/closed choice across redraws.
+let zoneRows = [], sitrepRows = [], lastSitrepCount = -1;
+const num = (n) => (n ?? 0).toLocaleString("en-US");
+function drawZones(rows) { zoneRows = rows; drawBriefings(); }
+function drawSitreps(rows) {
+  sitrepRows = rows; drawBriefings();
+  // Count changes only: an updated report with the same count stays silent, as the redraw itself does.
+  if (rows.length !== lastSitrepCount) {
+    lastSitrepCount = rows.length;
+    if (rows.length) announce(`${rows.length} situation ${rows.length === 1 ? "report" : "reports"}`);
+  }
 }
+const TOP_ZONES = 3;
+let moreOpen = false;
+function zoneTag(z, r) {
+  // The live zone decides: a report written while the zone was all drill must not label a zone that has since gone
+  // MIXED. With no zone facts yet, the report's own flag is all there is.
+  if (z) return z.source === "MIXED" ? [" ", el("span", "REAL + DRILL", "drill-tag")] : drillTag(z);
+  return drillTag(r || {});
+}
+function briefingCard(code, z, r, shelterZones) {
+  const high = z?.facilities_high ?? 0;
+  const c = el("div", null, "briefing " + (high > 0 ? "hi" : (z?.facilities_watch ?? 0) > 0 ? "watch" : ""));
+  const head = el("h3"); head.append(zoneLabel(code), ...zoneTag(z, r));
+  const t = r && ms(r.written_at);
+  if (r && !isNaN(t)) head.append(el("span", `report ${clock(t).slice(0, 5)} UTC`, "meta"));
+  c.append(head);
+  if (z) {
+    const fact = (n, label, cls) => { const s = el("span", null, cls); s.append(el("b", num(n)), ` ${label}`); return s; };
+    const row = (...spans) => { const d = el("div"); d.append(...spans); return d; };
+    const shelter = shelterZones.has(code) ? fact(z.shelter_spaces, "open shelter spaces") : el("span", "no shelter in zone");
+    const now = el("span", "Now:"); now.className = "f-now";
+    const f = el("div", null, "facts-line");
+    f.append(row(now, fact(z.facilities_high, "High", "f-high"), fact(z.facilities_watch, "Elevated"), fact(z.people_exposed, "occupants")), row(shelter));
+    c.append(f);
+  }
+  if (r) {
+    // The agent writes "Zone WAZnnn: ..." and the card is already headed by the zone; the DRILL prefix stays.
+    c.append(el("p", String(r.report || "").replace(/^(DRILL: )?Zone [A-Z]{3}\d+: /, "$1"), "report"));
+    if (z && r.facilities_high != null && r.facilities_high !== z.facilities_high)
+      c.append(el("p", `Report written at ${num(r.facilities_high)} High; now ${num(z.facilities_high)} High`, "stale"));
+  } else {
+    c.append(el("p", high > 0 ? "Report pending: written when the zone's High count first reaches 1, 2, 4, 8 or 16" : "No High facilities: no report", "report pending"));
+  }
+  return c;
+}
+function drawBriefings() {
+  const reports = new Map(sitrepRows.map((r) => [r.nws_zone, r]));
+  const facts = new Map(zoneRows.map((z) => [z.nws_zone, z]));
+  const shelterZones = new Set([...lookup.facilities.values()].filter((f) => f.type === "SHELTER").map((f) => f.nws_zone));
+  const affected = (z) => (z.facilities_high ?? 0) + (z.facilities_watch ?? 0) > 0;
+  const shown = [...new Set([...zoneRows.filter(affected).map((z) => z.nws_zone), ...reports.keys()])]
+    .sort((x, y) => ((facts.get(y)?.facilities_high ?? 0) - (facts.get(x)?.facilities_high ?? 0)) || cmp(x, y));
+  const cards = shown.map((code) => briefingCard(code, facts.get(code), reports.get(code), shelterZones));
+  const items = cards.slice(0, TOP_ZONES);
+  if (cards.length > TOP_ZONES) {
+    const more = el("details", null, "more-zones");
+    more.open = moreOpen;
+    more.addEventListener("toggle", () => { moreOpen = more.open; });
+    more.append(el("summary", `${cards.length - TOP_ZONES} more ${cards.length - TOP_ZONES === 1 ? "zone" : "zones"}`), ...cards.slice(TOP_ZONES));
+    items.push(more);
+  }
+  const quiet = zoneRows.filter((z) => !shown.includes(z.nws_zone)).length;
+  if (quiet) items.push(el("div", `${quiet} other ${quiet === 1 ? "zone" : "zones"}: no facilities at risk`, "meta quiet"));
+  fillPanel($("zones"), items, "No zone has facilities at risk.");
+}
+// The fold is an operator preference: remembered across reloads where storage works, and a narrow screen starts closed
+// so the cards are not pushed away. Storage can throw (private window, blocked site data), so it is only ever a hint.
+(function foldPreference() {
+  const d = document.querySelector("#briefings details"), key = "briefings-open";
+  let stored = null;
+  try { stored = localStorage.getItem(key); } catch (e) { /* render without it */ }
+  d.open = stored != null ? stored === "1" : window.innerWidth >= 900;
+  d.querySelector("summary").addEventListener("click", () => setTimeout(() => {
+    try { localStorage.setItem(key, d.open ? "1" : "0"); } catch (e) { /* not remembered */ }
+  }, 0));
+})();
 
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // Facility+event groups. Rank 0 needs a decision, 1 is open but a crew is already working the facility, 2 is
@@ -476,6 +543,12 @@ function drawDispatches(rows) {
   const msg = `${awaitingCards} recommendations awaiting a decision, ${replanned} re-planned`;
   if (msg !== lastCountMsg) { lastCountMsg = msg; announce(msg); }
 }
+// Sitreps load on their own timer, never inside poll(): a missing table or failed read must not cost the cards
+// their redraw or put "update failed" in the status.
+async function pollSitreps() {
+  try { drawSitreps(await get("/api/sitreps")); } catch (e) { /* secondary panel: keep what is shown, say nothing */ }
+}
+
 // The headline numbers come from rows the console already fetched, so they never disagree with the panels below.
 function drawHeadline(state, zones, crews, shelters, dispatches) {
   const high = state.filter((f) => f.risk === "HIGH");
@@ -518,10 +591,15 @@ legend.addTo(map);
 // Refit only when this set changes (HIGH facilities, hazard rings), so the operator's own panning survives the 5 s
 // polls. Shelters are left out: the ones on open cards sit far from the cluster and zoom the map out to the region.
 // The ring's box is plain arithmetic: Leaflet's L.circle#getBounds needs the circle on a map and throws without one.
+// Only rings centred near the facilities count: the real USGS feed carries quakes from anywhere (a Papua New Guinea
+// event zoomed the map out to the Pacific), and each new far-away event would otherwise force a refit.
 let fitKey = "";
+const NEAR_DEG = 1.5;
 function fitMap(state, hazards) {
   const high = state.filter((f) => f.risk === "HIGH");
-  const rings = hazards.filter((h) => h.lat != null && h.lon != null);
+  const placed = state.filter((f) => f.lat != null && f.lon != null);
+  const near = (h) => placed.some((f) => Math.abs(f.lat - h.lat) < NEAR_DEG && Math.abs(f.lon - h.lon) < NEAR_DEG);
+  const rings = hazards.filter((h) => h.lat != null && h.lon != null && near(h));
   const key = [high.map((f) => f.facility_id).sort(), rings.map((h) => h.event_id).sort()].join("|");
   if (key === fitKey) return;
   if (!high.length) { fitKey = key; return; }
@@ -567,4 +645,4 @@ async function poll() {
     if ($("announce").textContent !== msg) announce(msg);
   }
 }
-poll(); setInterval(poll, POLL_MS); requestAnimationFrame(animate);
+poll(); pollSitreps(); setInterval(poll, POLL_MS); setInterval(pollSitreps, POLL_MS); requestAnimationFrame(animate);

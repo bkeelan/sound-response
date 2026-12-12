@@ -12,7 +12,6 @@ aside section { background:var(--card); border-radius:6px; padding:8px; }
 #headline { display:flex; flex-wrap:wrap; gap:8px; padding:0 12px 6px; }
 .kpi { background:var(--card); border-radius:6px; padding:4px 10px; min-width:110px; }
 .kpi b { display:block; font-size:18px; } .kpi span { font-size:11px; opacity:.75; }
-.zone-row { border-bottom:1px solid #8883; padding:3px 0; font-size:12px; }
  .legend { background:var(--card); color:var(--fg); padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.6; }
 .offer-sw { display:inline-block; width:18px; border-top:2px dotted #ef6c00; margin:0 4px 3px 8px; }
 .route-sw { display:inline-block; width:18px; border-top:2px dashed #1565c0; margin:0 4px 3px 8px; }
@@ -103,3 +102,23 @@ a.replaced-by { color:#0b57d0; }
 .card.settled { padding-top:6px; padding-bottom:7px; }
 /* Expanded by a pin, the option's own "Crew en route" chip says it; the summary line would repeat it. */
 .card.settled.pinned:has(.options) > .status-line { display:none; }
+/* Zone briefings: one compact card per zone; the heading sits inside the summary so the whole line folds the section. */
+#briefings summary { cursor:pointer; } #briefings summary h2 { display:inline; margin:0; }
+#briefings summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
+#briefings details[open] > summary { margin-bottom:4px; }
+.briefing { border-bottom:1px solid var(--line); border-left:3px solid transparent; padding:6px 4px 7px 10px; font-size:12px; line-height:1.28; }
+.briefing.hi { border-left-color:var(--high); } .briefing.watch { border-left-color:var(--watch); }
+.briefing h3 { margin:0; font-size:14px; font-weight:650; line-height:1.25; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px; }
+.briefing h3 .meta { font-size:11px; font-weight:400; margin-left:auto; white-space:nowrap; }
+.briefing .facts-line { color:var(--muted); font-size:11px; margin-top:2px; }
+.briefing .facts-line > div { display:flex; flex-wrap:wrap; gap:0 12px; }
+.briefing .facts-line span { white-space:nowrap; }
+.briefing .facts-line b { color:var(--fg); font-weight:650; font-variant-numeric:tabular-nums; }
+.briefing .facts-line .f-high b { color:var(--prio-critical); }
+.briefing p { margin:3px 0 0; } .briefing p.pending, .briefing p.stale { color:var(--muted); }
+.briefing p.pending { font-style:italic; } .briefing p.stale { font-size:11px; }
+.quiet { font-size:11px; padding-top:4px; }
+.more-zones > summary { cursor:pointer; color:var(--muted); font-size:11px; font-weight:600; padding:4px 0; width:max-content; }
+.more-zones > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
+/* The agent's name is a quiet subtitle under the section heading, so "(Claude)" cannot orphan on a heading line. */
+p.by { margin:0 0 6px; font-size:11px; color:var(--muted); }

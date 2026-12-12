@@ -46,6 +46,7 @@ LATEST_BY = {
     "crews": "as_of",
     "shelter_inventory": "as_of",
     "dispatches": "recommended_at",
+    "sitreps": "written_at",
 }
 # A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
 STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
@@ -196,6 +197,16 @@ def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
     @app.get("/api/dispatches")
     def dispatches():
         return sort_dispatches([{**r, "dispatch_id": r["key"]} for r in latest("dispatches", optional=True)])
+
+    @app.get("/api/sitreps")
+    def sitreps():
+        # Secondary data: the table may not be deployed yet, and a failed or rate-limited read must never cost the
+        # operator the cards. The page fetches this on its own timer, so an empty list is the whole failure story;
+        # the cause is logged by rows().
+        try:
+            return [{**r, "nws_zone": r.get("nws_zone") or r["key"]} for r in latest("sitreps", optional=True)]
+        except HTTPException:
+            return []
 
     @app.post("/api/decisions")
     def decide(body: DecisionIn):

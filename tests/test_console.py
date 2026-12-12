@@ -1,13 +1,14 @@
 """Console API against FakeLightning fed by a real drill dry run."""
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from scripts import drill
 from scripts.console import FakeSink, create_app, sort_dispatches
-from scripts.lightning_client import CachedLightning, FakeLightning
+from scripts.lightning_client import CachedLightning, FakeLightning, LightningError
 
 
 def dry_run(out, *extra):
@@ -350,3 +351,31 @@ def test_drill_stays_active_while_drill_cards_remain_after_the_hazard_is_gone(tm
     offer |= {"is_drill": True, "recommended_at": "2026-01-15T18:03:30.000Z"}
     _write_rows(tmp_path, "dispatches", [("F-1>Q1-O1", offer)])
     assert c.get("/api/drill").json()["active"] is True
+
+
+SITREP_FIXTURE = Path(__file__).parent / "fixtures" / "sitreps"
+
+
+def test_sitreps_returns_the_newest_report_per_zone():
+    c = TestClient(create_app(CachedLightning(FakeLightning(SITREP_FIXTURE), ttl=0), FakeSink(SITREP_FIXTURE)))
+    got = {r["nws_zone"]: r for r in c.get("/api/sitreps").json()}
+    assert sorted(got) == ["WAZ316", "WAZ317"]
+    assert got["WAZ316"]["facilities_high"] == 18  # the 05:43 row, not the 05:41 one
+    assert all(r["is_drill"] and r["source"] == "SIMULATED" and r["report"].startswith("DRILL: ") for r in got.values())
+
+
+def test_sitreps_is_empty_when_the_table_is_missing(client):
+    assert client.get("/api/sitreps").json() == []
+
+
+class _SitrepsBroken(FakeLightning):
+    def query(self, sql, *args):
+        if "sitreps" in sql:
+            raise LightningError("Lightning is down")
+        return super().query(sql, *args)
+
+
+def test_a_failing_sitreps_read_is_an_empty_list_and_the_rest_still_serves(drill_dir):
+    c = TestClient(create_app(CachedLightning(_SitrepsBroken(drill_dir), ttl=0), FakeSink(drill_dir)))
+    assert c.get("/api/sitreps").json() == []
+    assert c.get("/api/state").status_code == 200 and c.get("/api/dispatches").status_code == 200

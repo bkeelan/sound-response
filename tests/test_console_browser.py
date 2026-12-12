@@ -605,3 +605,138 @@ def test_a_card_with_a_crew_already_working_collapses_to_one_status_line_and_exp
     card.locator(".pin-btn").click()
     assert card.locator(".options").is_visible() and card.locator(".why").is_visible()
     assert problems == []
+
+
+SITREP_FIXTURE = Path(__file__).resolve().parent / "fixtures" / "sitreps"
+
+
+def test_zone_briefings_pair_the_newest_report_with_the_zone_facts(open_console):
+    page, problems = open_console("sitreps", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .briefing .report:not(.pending)")
+    section = page.locator("#briefings")
+    assert section.locator("h2").text_content() == "Zone briefings"
+    assert "Situation-report agent (Claude)" in section.locator("p.by").first.inner_text()
+    cards = section.locator(".briefing")
+    assert cards.first.locator("h3").count() == 1
+    # Sorted by High count: WAZ316 (18) before WAZ317 (5), then WAZ309 (4).
+    tacoma = cards.nth(0).inner_text()
+    assert "Tacoma area (WAZ316)" in tacoma and "DRILL" in tacoma and "report 05:43 UTC" in tacoma
+    assert "Now: 18 High 21 Elevated 4,574 occupants" in " ".join(tacoma.split())
+    assert "no shelter in zone" not in tacoma and "open shelter spaces" in tacoma  # the zone has a shelter facility
+    assert "crews available" not in tacoma
+    assert "DRILL: 18 facilities at High risk" in tacoma and "Zone WAZ316:" not in tacoma  # prefix stripped
+    assert "Report written at" not in tacoma  # report and live count agree
+    assert "Olympia area (WAZ317)" in cards.nth(1).inner_text()
+    assert page.evaluate("lastSitrepCount") == 2  # the count the announcement is keyed on
+    assert problems == []
+
+
+def test_a_report_older_than_the_live_count_says_so_and_a_zone_without_shelters_says_that(open_console):
+    page, problems = open_console("stale", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .briefing .report:not(.pending)")
+    olympia = page.locator("#briefings .briefing").nth(1)
+    assert "Report written at 3 High; now 5 High" in olympia.inner_text()
+    assert "no shelter in zone" in olympia.inner_text()
+    assert page.locator("#briefings .briefing").nth(0).evaluate("e => e.classList.contains('hi')")
+    assert problems == []
+
+
+def test_the_drill_tag_follows_the_live_zone_not_the_report(open_console):
+    mixed = (
+        "WAZ316",
+        {
+            "facilities_high": 18,
+            "facilities_watch": 21,
+            "people_exposed": 4574,
+            "crews_available": 2,
+            "shelter_spaces": 0,
+            "source": "MIXED",
+            "is_drill": False,
+            "updated_at": "2030-01-01 00:00:00.000000",
+        },
+    )
+    page, problems = open_console("mixed", None, base=SITREP_FIXTURE, append={"zone_impact.jsonl": [mixed]})
+    page.wait_for_selector("#zones .briefing .report:not(.pending)")
+    assert "REAL + DRILL" in page.locator("#briefings .briefing").nth(0).locator("h3").inner_text()
+    assert problems == []
+
+
+def test_zones_without_a_report_say_why_and_only_the_top_three_show_the_rest_fold(open_console):
+    extra = [
+        (
+            f"WAZ4{n}",
+            {
+                "facilities_high": h,
+                "facilities_watch": w,
+                "people_exposed": 10,
+                "crews_available": 0,
+                "shelter_spaces": 0,
+                "source": "SIMULATED",
+                "is_drill": True,
+                "updated_at": "2030-01-01 00:00:00.000000",
+            },
+        )
+        for n, h, w in ((1, 0, 3), (2, 2, 0))
+    ]
+    page, problems = open_console("many", None, base=REPLAY, fake=True, append={"zone_impact.jsonl": extra})
+    page.wait_for_selector("#zones .briefing")
+    top = page.locator("#zones > .briefing")
+    assert top.count() == 3
+    page.locator("#zones details.more-zones").wait_for()
+    assert page.locator("#zones details.more-zones > summary").inner_text() == "2 more zones"
+    texts = page.locator("#zones .briefing").evaluate_all("els => els.map(e => e.textContent)")
+    assert any("Report pending: written when the zone's High count first reaches 1, 2, 4, 8 or 16" in t for t in texts)
+    assert any("No High facilities: no report" in t for t in texts)  # the Elevated-only zone is in the fold
+    assert not page.locator("#zones details.more-zones .briefing").first.is_visible()
+    assert problems == []
+
+
+def test_the_fold_is_remembered_across_a_reload_and_a_narrow_window_starts_closed(open_console):
+    page, problems = open_console("fold", None, base=SITREP_FIXTURE)
+    section = page.locator("#briefings")
+    assert section.locator("details").first.evaluate("d => d.open")  # 1400 px wide: open
+    section.locator("summary").first.click()
+    page.wait_for_timeout(200)
+    page.reload()
+    page.wait_for_selector("#zones .briefing", state="attached")
+    assert not section.locator("details").first.evaluate("d => d.open")
+    page.set_viewport_size({"width": 700, "height": 900})
+    page.evaluate("localStorage.clear()")
+    page.reload()
+    page.wait_for_selector("#zones .briefing", state="attached")
+    assert not section.locator("details").first.evaluate("d => d.open")
+    assert problems == []
+
+
+def test_the_replay_shows_report_pending_briefings_with_the_zone_facts(open_console):
+    page, problems = open_console("no-sitreps", None, base=REPLAY, fake=True)
+    cards = page.locator("#briefings .briefing")
+    assert cards.count() >= 2
+    assert all("Report pending" in t and "High" in t for t in cards.all_inner_texts())
+    assert "Zone impact" not in page.locator("aside").inner_text()
+    assert problems == []
+
+
+def test_zone_facts_render_when_sitreps_fail_and_the_rest_of_the_page_is_unaffected(browser, tmp_path):
+    d = tmp_path / "sitreps-500"
+    d.mkdir()
+    for f in SITREP_FIXTURE.glob("*.jsonl"):
+        (d / f.name).write_bytes(f.read_bytes())
+    server, thread, url = _serve(d)
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    try:
+        page.add_init_script(STATUS_LOG)
+        page.route("**/api/sitreps", lambda route: route.fulfill(status=500, body="boom"))
+        page.goto(url)
+        page.wait_for_function("/^Served live/.test(document.querySelector('#status').textContent)", timeout=20000)
+        page.wait_for_timeout(1000)
+        cards = page.locator("#briefings .briefing")
+        assert cards.count() >= 2 and "18 High" in " ".join(cards.first.inner_text().split())
+        assert all("Report pending" in t for t in cards.all_inner_texts())
+        assert not any("update failed" in s for s in page.evaluate("window.__statuses"))
+        assert page.locator("#dispatches .card, #dispatches .empty").count() > 0
+        assert page.locator("#headline .kpi").count() > 0
+    finally:
+        page.close()
+        server.should_exit = True
+        thread.join(timeout=5)

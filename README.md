@@ -18,8 +18,9 @@ For context, not comparison: after the 2018 M7.0 Anchorage earthquake, Alaska's 
 ## How the data flows
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph local["Runs on your machine"]
+    direction LR
     feeds["USGS + NWS feeds<br/>(real)"]
     drill["Earthquake drill<br/>(SIMULATED)"]
     console["Dispatch console"]
@@ -29,23 +30,23 @@ flowchart LR
     flink["Flink SQL<br/>exposure → facility risk"]
     req["Dispatch request<br/>5 crews ranked by Flink"]
     agent(("Dispatch agent<br/>Claude via AI_RUN_AGENT"))
-    stale["Flink SQL<br/>card sends people to a full shelter"]
+    stale["Flink SQL: card sends<br/>people to a full shelter"]
     lt[("Lightning Tables")]
     rtce["Real-Time Context Engine<br/>MCP tool"]
   end
   feeds --> kafka
   drill --> kafka
   kafka --> flink
-  flink -->|"facility turns High<br/>3–6 s after the quake"| req
+  flink -->|"facility High<br/>3–6 s after quake"| req
   req --> agent
-  lt -.-> rtce
-  rtce -.->|"live shelter space"| agent
-  agent -->|"dispatch card<br/>3–6 min after the quake"| kafka
+  agent -->|"dispatch card<br/>3–6 min after quake"| kafka
   kafka --> stale
   stale -->|"re-plan request<br/>new card ~1 min after full"| agent
+  lt -.-> rtce
+  rtce -.->|"live shelter space"| agent
   kafka -->|"commits once a minute"| lt
   lt --> console
-  console -->|"Accept / Reject<br/>recorded only"| kafka
+  console -->|"Accept / Reject<br/>(recorded)"| kafka
   classDef agentNode fill:#5b2a86,stroke:#5b2a86,color:#ffffff
   class agent agentNode
 ```
