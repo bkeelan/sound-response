@@ -50,7 +50,7 @@ Each item: what worked, what we observed, the effect, and a suggestion.
 
 ## Video shot list (3:00 hard limit)
 
-Record the full drill once at speed 1 and cut it. A drill T+ clock stays burned in the corner, so every cut reads as a jump in time. Label each time-lapse "cut" on screen. Never speed up the narration.
+Start `uv run hazard-ingest` before the drill and keep it running for the whole recording: without it nothing reaches `hazard_raw`, the real-feed half of the story is missing from the console, and Stream Lineage shows no `hazard_raw` or USGS/NWS producer. Record the full drill once at speed 1 and cut it. A drill T+ clock stays burned in the corner, so every cut reads as a jump in time. Label each time-lapse "cut" on screen. Never speed up the narration.
 
 | Time | On screen | Narration |
 |---|---|---|
@@ -69,6 +69,8 @@ Accept and Reject are not wired to a consumer. Do not click them on camera. Crew
 ## Stream Lineage checklist
 
 - [ ] Captured after the recording drill, with every topic and statement from the run visible: `hazard_raw` → `hazard_events` → `facility_exposure` → `facility_state` → `zone_impact`, plus the agent path to `dispatches`.
+- [ ] Both producers visible: `sound-response-usgs-nws-feeds` into `hazard_raw` (needs `hazard-ingest` running inside the lineage time window) and `sound-response-drill-simulated` into the source topics; the re-plan loop `dispatches` → `stale_dispatches` → `replan_requests` → back into `dispatches`.
+- [ ] Time range set to cover the drill (Last 1 hour); the default view shows only the last 10 minutes. Export (lower-right tool panel) renders the current view at high resolution: zoom until labels read, then crop.
 - [ ] No API keys, account ids, or email addresses in the frame; crop the account menu.
 - [ ] Uploaded to a public image link and opened in a logged-out browser.
 
