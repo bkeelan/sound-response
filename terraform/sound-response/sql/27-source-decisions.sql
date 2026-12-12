@@ -1,5 +1,5 @@
--- Operator accept/reject decisions the console writes; Flink reads them to close dispatches and
--- free or reassign crews. The key is the dispatch_id.
+-- Operator accept/reject decisions the console writes, an append-only audit trail served through Lightning.
+-- No Flink statement reads it. The key is the dispatch_id.
 CREATE TABLE IF NOT EXISTS decisions (
   `key` STRING NOT NULL,
   decided_at TIMESTAMP(3),

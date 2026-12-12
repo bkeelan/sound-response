@@ -1,5 +1,5 @@
--- Bridge sensor windows (peak acceleration and tilt over 5 s) from the generator; Flink's anomaly
--- detection reads them to raise bridge_anomalies. Bridges only. The key is the facility_id.
+-- Bridge sensor windows (peak acceleration and tilt over 5 s) from the generator. Bridges only;
+-- no Flink statement reads this table yet. The key is the facility_id.
 CREATE TABLE IF NOT EXISTS structure_telemetry (
   `key` STRING NOT NULL,
   ts TIMESTAMP(3),

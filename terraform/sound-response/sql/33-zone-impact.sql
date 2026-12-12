@@ -1,5 +1,5 @@
 -- One row per NWS zone that has a facility: how many facilities are HIGH or WATCH, how many people they
--- hold, and what response capacity the zone has. This is the input the sitrep agent reads per zone.
+-- hold, and what response capacity the zone has. The console reads it per zone.
 --
 -- Zone of a crew and of a shelter. Neither crews nor shelter_inventory carries a zone, so each is joined to
 -- the facility that locates it: a crew by home_base to the DEPOT facility, a shelter by name to the SHELTER

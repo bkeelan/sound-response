@@ -5,9 +5,7 @@
 -- WATCH for any other LOW exposure; else OK. 'NONE' exposures (events that expired, see 31) count as no
 -- exposure, so the row falls back toward OK when the last event ends.
 --
--- E3 hook: bridge anomalies (a HIGH while an exposure is active) and aftershock-swarm WATCH are added in
--- the E3 tickets by joining their tables into the CASE that computes `risk` below; the tables do not exist
--- yet and a placeholder join would not compile, so nothing is stubbed here.
+-- Risk comes from exposure alone: no other signal feeds the CASE that computes `risk` below.
 --
 -- facility_exposure is an upsert table, so the aggregate below reads it as a changelog: when an exposure
 -- flips LOW -> NONE the old value is retracted and the group recomputes. The aggregates are retractable

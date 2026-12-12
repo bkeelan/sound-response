@@ -7,7 +7,8 @@
 -- progressively. Joining one facility to 20 crews produces rows 1, 2, ... in turn, so the first emission has a
 -- single candidate and it re-orders whenever a closer crew arrives. Anything that took "the first row" for an
 -- impacted facility would send the agent a partial list. Here the progressive updates happen long before any
--- impact, and dispatch_requests reads the settled row with LATERAL SNAPSHOT.
+-- impact, and dispatch_candidates attaches the settled row to each impacted facility with a plain inner join
+-- (43-insert-dispatch-candidates).
 --
 -- ETA = distance / 50 km/h, rounded UP to whole minutes; haversine on R = 6371.0088 km (sql/31, scripts/exposure.py).
 -- Ties break on crew key so the order is reproducible. Crews with no coordinates cannot rank and drop out.

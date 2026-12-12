@@ -6,7 +6,7 @@
 -- and falls back to precomputed crews when it cannot.
 --
 -- Upsert on purpose: a re-plan (47) rewrites the same key with status SUPERSEDED and superseded_by set to the
--- replacing dispatch_id, and the operator's decision flips OFFERED to ACCEPTED. Readers order by recommended_at DESC
+-- replacing dispatch_id, Operator decisions are only recorded in `decisions`; nothing here changes status on them. Readers order by recommended_at DESC
 -- and keep the first row per key, because /query/v1alpha1 may return every version.
 --
 -- Two times, two meanings:
