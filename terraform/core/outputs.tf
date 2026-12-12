@@ -26,8 +26,8 @@ output "confluent_flink_compute_pool_id" {
   value = confluent_flink_compute_pool.flinkpool-main.id
 }
 
-# In an existing environment this holds the attendee's user ID, not a service account: every
-# lab's Flink statement (principal { id = ... }) then runs as the attendee with no lab change.
+# In an existing environment this holds the deploying user's ID, not a service account: every
+# Flink statement in the sound-response root (principal { id = ... }) then runs as that user unchanged.
 output "app_manager_service_account_id" {
   value = local.existing ? var.user_id : one(confluent_service_account.app-manager[*].id)
 }

@@ -67,7 +67,7 @@ variable "confluent_cloud_api_secret" {
   sensitive   = true
 }
 
-# Deploy into an environment the attendee already has. They may be only EnvironmentAdmin there,
+# Deploy into an environment the deploying user already has. They may be only EnvironmentAdmin there,
 # so core creates no environment or service accounts, and user_id owns every API key.
 variable "existing_environment_id" {
   description = "ID of an existing Confluent environment (env-...) to deploy into. Leave empty (the default) to create a new environment."

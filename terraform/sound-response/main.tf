@@ -8,7 +8,7 @@
 # Ordering: the eight source tables are created in parallel. The hazard normalizer (30) and the
 # exposure table (31) read only source tables; facility_state (32) reads facility_exposure and
 # zone_impact (33) reads facility_state. Each Lightning Table is enabled once its topic exists.
-# Models and agents are added by later tickets.
+# The dispatch model, tool and agent (40-42) follow, then the dispatch tables and INSERTs (43-47).
 # ===========================================================================
 
 data "terraform_remote_state" "core" {
@@ -219,9 +219,8 @@ resource "confluent_flink_statement" "zone_impact" {
 
 # --- Lightning Tables -------------------------------------------------------
 # Each one waits for the statement that creates its topic: enabling Lightning on a topic that
-# doesn't exist yet leaves the table stuck in FAILED. Topics of tables that later tickets create
-# are added here with their own depends_on:
-#   sitreps
+# doesn't exist yet leaves the table stuck in FAILED. A served table created after
+# those below has to be added to the depends_on list.
 resource "confluent_rtce_topic" "served" {
   for_each = local.lightning_topics
 

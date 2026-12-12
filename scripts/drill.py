@@ -336,7 +336,11 @@ def _live_dispatch_source() -> LightningDispatchSource | None:
         source = LightningDispatchSource(CachedLightning(client, ttl=5.0))
         source.poll(datetime.now(timezone.utc))
     except Exception as exc:  # any failure (credentials, network, missing table) means no agent to follow
-        logging.warning("DRILL: cannot read dispatches (%s); crews follow the precomputed 60 s rule.", exc)
+        logging.warning(
+            "DRILL: cannot read dispatches (%s); crews follow the precomputed rule (%d s after each quake).",
+            exc,
+            AUTO_ACCEPT_DELAY_S,
+        )
         return None
     return source
 
@@ -721,7 +725,8 @@ def parser() -> argparse.ArgumentParser:
         "--auto-accept",
         action="store_true",
         help="send crews EN_ROUTE as the agent's dispatch cards name them (reads the dispatches table; falls back "
-        "to the nearest crew 60 s after each quake when the table cannot be read, in dry-run and with --local)",
+        f"to the nearest crew {AUTO_ACCEPT_DELAY_S} s after each quake when the table cannot be read, in dry-run "
+        f"and with --local; a quake still without a card after {FALLBACK_AFTER_WALL_S} wall s gets the nearest crew)",
     )
     return p
 

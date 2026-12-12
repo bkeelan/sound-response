@@ -174,7 +174,7 @@ def _cleanup_mcp(root: Path) -> None:
 
 
 def _envs_to_destroy() -> list[str]:
-    """Terraform roots in reverse dependency order: the lab, then core.
+    """Terraform roots in reverse dependency order: sound-response, then core.
 
     A root with no state (never deployed) is skipped by the destroy loop."""
     return [LAB_ROOT, "core"]
@@ -458,8 +458,8 @@ def main():
             print(f"  ⚠ Destroy failed but --force set: cleaning local state for {env}")
             cleanup_terraform_artifacts(env_path)
         else:
-            # Destroying core after a failed lab destroy deletes the environment
-            # underneath the lab's state, so the next deploy fails with 401s.
+            # Destroying core after a failed sound-response destroy deletes the environment
+            # underneath the sound-response state, so the next deploy fails with 401s.
             print(
                 f"\n✗ Destroy failed at {env}. Stopping so later environments keep their state. "
                 "Fix the error and rerun, or use --force to clean local state anyway."

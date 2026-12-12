@@ -1,4 +1,4 @@
-"""The local processes the labs start, check, and stop, on macOS, Linux, and Windows.
+"""The local processes the pipeline starts, check, and stop, on macOS, Linux, and Windows.
 
 Windows has no `ps` or `lsof`, its os.kill(pid, 0) sends a console Ctrl+C event rather than checking that the
 process exists, start_new_session does nothing there, and a `.cmd` shim (npx, or claude installed with npm) can't
@@ -49,9 +49,10 @@ def exe(name: str) -> str:
 def terraform_env(environ: dict[str, str] | None = None) -> dict[str, str]:
     """This process's environment for a Terraform child, with every TF_VAR_ name as the Terraform roots declare it.
 
-    Windows' os.environ upper-cases names, so TF_VAR_workshop set from Python reaches Terraform as TF_VAR_WORKSHOP,
-    and Terraform, whose variable names are case-sensitive, ignores it without a word: a Windows workshop deploy
-    built the full pipeline, and the recovery agent never started. Every variable under terraform/ is lower-case.
+    Windows' os.environ upper-cases names, so TF_VAR_deployment_name set from Python reaches Terraform as
+    TF_VAR_DEPLOYMENT_NAME, and Terraform, whose variable names are case-sensitive, ignores it without a word:
+    a Windows deploy silently built with the defaults, not the chosen name. Every variable under terraform/ is
+    lower-case.
     """
     environ = dict(os.environ if environ is None else environ)
     if not WINDOWS:
@@ -131,8 +132,8 @@ def all_command_lines() -> dict[int, str] | None:
 def program_names(command: str) -> set[str]:
     """The program-like words of a command line, without folders or .exe, lower-cased.
 
-    `"C:\\repo\\.venv\\Scripts\\python.exe" "C:\\repo\\.venv\\Scripts\\race-sim.exe" --laps 5` gives
-    {"python", "race-sim", "--laps", "5"}, the same set as `/repo/.venv/bin/python /repo/.venv/bin/race-sim --laps 5`.
+    `"C:\\repo\\.venv\\Scripts\\python.exe" "C:\\repo\\.venv\\Scripts\\drill.exe" --seed 5` gives
+    {"python", "drill", "--seed", "5"}, the same set as `/repo/.venv/bin/python /repo/.venv/bin/drill --seed 5`.
     """
     names = set()
     for word in command.replace('"', " ").split():
@@ -146,7 +147,7 @@ def stop(pid: int, *markers: str) -> bool:
 
     The check guards against a PID that a finished process left in a file and the OS has since given to another
     program. When the command line can't be read (no `ps`; PowerShell blocked by policy on Windows), only a Python
-    process is stopped, since every lab command runs in one.
+    process is stopped, since every pipeline command runs in one.
     """
     if pid == os.getpid() or not pid_alive(pid):
         return False

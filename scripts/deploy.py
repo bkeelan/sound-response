@@ -46,7 +46,7 @@ from scripts.ui import prompt_with_default, prompt_yes_no
 
 DEFAULT_REGION = "us-east-1"  # RTCE-supported; Confluent-hosted Claude available here
 DEFAULT_PREFIX = "sound-response"
-LAB = "sound-response"  # the one lab; its Terraform root is terraform/sound-response, built on terraform/core
+LAB = "sound-response"  # the pipeline's Terraform root is terraform/sound-response, built on terraform/core
 LAB_NAME = "Sound Response"
 LAB_ROOT = "sound-response"
 TARGETS = ["core", LAB_ROOT]  # Terraform roots, applied in order; destroy reverses them
@@ -181,8 +181,8 @@ def _deploy(root, targets) -> None:
             print(f"\nDeployment failed at {env}. Stopping.")
             sys.exit(1)
         if env == "core":
-            # The lab's CREATE TOOL statement names `rtce-connection` and fails if it is missing, so the
-            # connection must exist before the lab root is applied, not after (_finish repeats this idempotently).
+            # The pipeline's CREATE TOOL statement names `rtce-connection` and fails if it is missing, so the
+            # connection must exist before the sound-response root is applied, not after (_finish repeats it).
             _prepare_agent_connection(root)
     print("\n✓ All deployments completed successfully!")
 
@@ -346,7 +346,7 @@ def main():
 def _ready_question(env_id: str, region: str, creds: dict, deployed: bool = False) -> str:
     """The one-line summary people confirm: any fixed name, where, and region.
 
-    deployed: core already has an environment here, so the lab goes into it."""
+    deployed: core already has an environment here, so the pipeline goes into it."""
     fixed = (creds.get("TF_VAR_deployment_name") or "").strip()
     named = f" as {fixed.upper()}" if fixed else ""
     where = f"environment {env_id}" if env_id else "your current environment" if deployed else "a new environment"
@@ -368,7 +368,7 @@ def _finish(root) -> None:
 
 
 def _prepare_agent_connection(root) -> None:
-    """Global API key and `rtce-connection` right after core exists, ahead of the lab's agent statements."""
+    """Global API key and `rtce-connection` right after core exists, ahead of the pipeline's agent statements."""
     print("\n=== Preparing the RTCE connection for the agents ===")
     creds_file = root / "credentials.env"
     creds = dotenv_values(str(creds_file))

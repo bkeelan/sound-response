@@ -116,7 +116,7 @@ def test_a_brief_lock_on_the_flush_is_retried(monkeypatch, tmp_path):
 
     creds_file = tmp_path / "credentials.env"
     creds_file.write_text("", encoding="utf-8")
-    monkeypatch.setattr(deploy, "_pending_writes", {"TF_VAR_workshop": "true"})
+    monkeypatch.setattr(deploy, "_pending_writes", {"TF_VAR_deployment_name": "demo"})
     monkeypatch.setattr(deploy, "_write_failed", True)
     monkeypatch.setattr(deploy.time, "sleep", lambda s: None)
     real_open, tries = builtins.open, []
@@ -129,7 +129,7 @@ def test_a_brief_lock_on_the_flush_is_retried(monkeypatch, tmp_path):
 
     monkeypatch.setattr("builtins.open", busy_once)
     deploy._flush_pending_writes(creds_file)
-    assert dotenv_values(creds_file)["TF_VAR_workshop"] == "true"
+    assert dotenv_values(creds_file)["TF_VAR_deployment_name"] == "demo"
 
 
 def test_the_already_deleted_shortcut_needs_a_confirmed_account(monkeypatch, tmp_path, capsys):
@@ -162,9 +162,9 @@ def test_a_retry_doesnt_try_to_remove_a_key_twice(monkeypatch, tmp_path, capsys)
     assert dotenv_values(creds_file) == {}
 
 
-@pytest.mark.parametrize("key", ["TF_VAR_workshop", "TF_VAR_existing_environment_id"])
+@pytest.mark.parametrize("key", ["TF_VAR_deployment_name", "TF_VAR_existing_environment_id"])
 def test_a_locked_file_after_ready_still_stops_for_settings_later_runs_need(monkeypatch, tmp_path, key):
-    """Unsaved, the workshop setting makes the next deploy build the full demo over the workshop; stop instead."""
+    """Unsaved, a setting like the environment ID makes the next deploy build a second environment; stop instead."""
     creds_file = tmp_path / "credentials.env"
     creds_file.write_text("", encoding="utf-8")
     monkeypatch.setattr(deploy, "_pending_writes", {key: "x", "CONFLUENT_DEPLOYED_AS": "a@example.com"})
@@ -181,7 +181,7 @@ def test_a_retry_after_a_half_written_file_keeps_every_saved_value(monkeypatch, 
 
     creds_file = tmp_path / "credentials.env"
     creds_file.write_text("CONFLUENT_PASSWORD=keepme\nTF_VAR_confluent_cloud_api_key=K\n", encoding="utf-8")
-    monkeypatch.setattr(deploy, "_pending_writes", {"TF_VAR_workshop": "true"})
+    monkeypatch.setattr(deploy, "_pending_writes", {"TF_VAR_deployment_name": "demo"})
     monkeypatch.setattr(deploy, "_write_failed", True)
     monkeypatch.setattr(deploy.time, "sleep", lambda s: None)
     real_open, failed = builtins.open, []
@@ -197,4 +197,4 @@ def test_a_retry_after_a_half_written_file_keeps_every_saved_value(monkeypatch, 
     monkeypatch.setattr("builtins.open", half_write)
     deploy._flush_pending_writes(creds_file)
     saved = dotenv_values(creds_file)
-    assert saved["CONFLUENT_PASSWORD"] == "keepme" and saved["TF_VAR_workshop"] == "true"
+    assert saved["CONFLUENT_PASSWORD"] == "keepme" and saved["TF_VAR_deployment_name"] == "demo"

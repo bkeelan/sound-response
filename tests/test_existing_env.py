@@ -1,4 +1,4 @@
-"""Deploying into an attendee's existing environment: core skips what an EnvironmentAdmin can't make."""
+"""Deploying into the deploying user's existing environment: core skips what an EnvironmentAdmin can't make."""
 
 import json
 import os
@@ -293,7 +293,7 @@ def test_destroy_stops_before_terraform_when_core_needs_a_user_it_cannot_find(mo
     destroy._ensure_user_for_core(creds, tmp_path, ["core"])  # core never deployed: nothing to stop
     (tmp_path / "terraform" / "core").mkdir(parents=True)
     (tmp_path / "terraform" / "core" / "terraform.tfstate").write_text("{}", encoding="utf-8")
-    destroy._ensure_user_for_core(creds, tmp_path, ["sound-response"])  # a --lab destroy warns and goes on
+    destroy._ensure_user_for_core(creds, tmp_path, ["sound-response"])  # a sound-response destroy warns and goes on
     assert "Couldn't find your Confluent user ID" in capsys.readouterr().out
     with pytest.raises(SystemExit, match=r"env-abc12.*confluent login.*EnvironmentAdmin"):
         destroy._ensure_user_for_core(creds, tmp_path, ["sound-response", "core"])

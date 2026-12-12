@@ -1,4 +1,4 @@
-"""The lab's CREATE TOOL statement needs `rtce-connection`, so deploy creates it between core and the lab."""
+"""The CREATE TOOL statement needs `rtce-connection`, so deploy creates it between core and sound-response."""
 
 from scripts import deploy
 

@@ -1,4 +1,4 @@
-"""Deploying into an attendee's existing Confluent environment: choosing it and refusing what can't work."""
+"""Deploying into the deploying user's existing Confluent environment: choosing it and refusing what can't work."""
 
 import json
 import re

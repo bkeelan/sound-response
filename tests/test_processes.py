@@ -1,4 +1,4 @@
-"""Process, executable, and encoding helpers that the labs rely on, on macOS, Linux, and Windows alike."""
+"""Process, executable, and encoding helpers that the pipeline relies on, on macOS, Linux, and Windows alike."""
 
 import os
 import subprocess
@@ -56,7 +56,7 @@ def test_command_line_names_the_program(sleeper):
 
 
 def test_stop_ends_only_a_process_whose_command_matches(sleeper):
-    assert not processes.stop(sleeper.pid, "race-sim")  # a PID reused by some other program is left alone
+    assert not processes.stop(sleeper.pid, "drill-sim")  # a PID reused by some other program is left alone
     assert sleeper.poll() is None
     assert processes.stop(sleeper.pid, "sound-datagen")
     assert _wait_for_exit(sleeper)
@@ -239,10 +239,10 @@ def test_windows_node_search_includes_program_files(monkeypatch, tmp_path):
 
 def test_terraform_env_restores_tf_var_names_on_windows(monkeypatch):
     monkeypatch.setattr(processes, "WINDOWS", True)
-    env = processes.terraform_env({"TF_VAR_WORKSHOP": "true", "TF_VAR_ENABLE_RECOVERY_AGENT": "true", "PATH": "p"})
-    assert env == {"TF_VAR_workshop": "true", "TF_VAR_enable_recovery_agent": "true", "PATH": "p"}
+    env = processes.terraform_env({"TF_VAR_DEPLOYMENT_NAME": "demo", "TF_VAR_ENABLE_LIGHTNING": "true", "PATH": "p"})
+    assert env == {"TF_VAR_deployment_name": "demo", "TF_VAR_enable_lightning": "true", "PATH": "p"}
     monkeypatch.setattr(processes, "WINDOWS", False)
-    assert processes.terraform_env({"TF_VAR_workshop": "true"}) == {"TF_VAR_workshop": "true"}
+    assert processes.terraform_env({"TF_VAR_deployment_name": "demo"}) == {"TF_VAR_deployment_name": "demo"}
 
 
 def test_every_terraform_variable_is_lower_case():
@@ -257,19 +257,19 @@ def test_every_terraform_variable_is_lower_case():
 
 @pytest.mark.skipif(not processes.shutil.which("terraform"), reason="needs terraform on PATH")
 def test_a_variable_set_from_python_reaches_terraform(tmp_path, monkeypatch):
-    """deploy sets TF_VAR_workshop and TF_VAR_enable_recovery_agent in os.environ, then runs Terraform."""
+    """deploy sets TF_VAR_deployment_name and TF_VAR_enable_lightning in os.environ, then runs Terraform."""
     (tmp_path / "main.tf").write_text(
-        'variable "workshop" {\n  type    = bool\n  default = false\n}\n'
-        'output "workshop" {\n  value = var.workshop\n}\n',
+        'variable "deployment_name" {\n  type    = string\n  default = ""\n}\n'
+        'output "deployment_name" {\n  value = var.deployment_name\n}\n',
         encoding="utf-8",
     )
-    monkeypatch.setenv("TF_VAR_workshop", "true")
+    monkeypatch.setenv("TF_VAR_deployment_name", "demo")
     monkeypatch.setenv("TF_IN_AUTOMATION", "1")
     from scripts.terraform_runner import run_terraform
 
     monkeypatch.setattr("scripts.terraform_runner._generate_deployment_summary", lambda env_path: None)
     assert run_terraform(tmp_path)
     shown = subprocess.run(
-        ["terraform", "output", "-raw", "workshop"], cwd=tmp_path, capture_output=True, encoding="utf-8"
+        ["terraform", "output", "-raw", "deployment_name"], cwd=tmp_path, capture_output=True, encoding="utf-8"
     )
-    assert shown.stdout == "true"
+    assert shown.stdout == "demo"

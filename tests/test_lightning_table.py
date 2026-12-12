@@ -5,8 +5,8 @@ from scripts import lightning_table
 
 REPLY = {
     "result": {
-        "schema": {"columns": [{"name": "LAP"}, {"name": "tire_compound"}]},
-        "data": [[23, "SOFT"], [24, "MEDIUM"]],
+        "schema": {"columns": [{"name": "CREW_ID"}, {"name": "crew_status"}]},
+        "data": [[23, "ASSIGNED"], [24, "AVAILABLE"]],
     }
 }
 
@@ -20,22 +20,22 @@ def _run(monkeypatch, capsys, text: str, width: int = 120) -> str:
 
 def test_rows_print_as_an_aligned_table(monkeypatch, capsys):
     out = _run(monkeypatch, capsys, json.dumps(REPLY)).splitlines()
-    assert out[0].split() == ["lap", "tire_compound"]
+    assert out[0].split() == ["crew_id", "crew_status"]
     assert set(out[1]) <= {"-", " "}
-    assert out[2].split() == ["23", "SOFT"] and out[3].split() == ["24", "MEDIUM"]
+    assert out[2].split() == ["23", "ASSIGNED"] and out[3].split() == ["24", "AVAILABLE"]
     assert out[-1] == "2 row(s)"
-    assert out[2].index("SOFT") == out[0].index("tire_compound")  # columns line up
+    assert out[2].index("ASSIGNED") == out[0].index("crew_status")  # columns line up
 
 
 def test_a_table_wider_than_the_terminal_prints_one_field_per_line(monkeypatch, capsys):
-    reply = {"result": {"schema": {"columns": [{"name": "lap"}, {"name": "reasoning"}]}, "data": [[24, "x" * 200]]}}
+    reply = {"result": {"schema": {"columns": [{"name": "crew_id"}, {"name": "reasoning"}]}, "data": [[24, "x" * 200]]}}
     out = _run(monkeypatch, capsys, json.dumps(reply), width=80)
-    assert "lap       : 24" in out and "reasoning : " + "x" * 200 in out  # nothing is cut off
+    assert "crew_id   : 24" in out and "reasoning : " + "x" * 200 in out  # nothing is cut off
 
 
 def test_powershell_json_with_a_byte_order_mark_still_parses(monkeypatch, capsys):
     out = _run(monkeypatch, capsys, "﻿" + json.dumps(REPLY))
-    assert "MEDIUM" in out
+    assert "AVAILABLE" in out
 
 
 def test_a_reply_that_isnt_rows_is_printed_as_is(monkeypatch, capsys):
@@ -45,5 +45,5 @@ def test_a_reply_that_isnt_rows_is_printed_as_is(monkeypatch, capsys):
 
 
 def test_no_rows(monkeypatch, capsys):
-    reply = {"result": {"schema": {"columns": [{"name": "lap"}]}, "data": []}}
+    reply = {"result": {"schema": {"columns": [{"name": "crew_id"}]}, "data": []}}
     assert _run(monkeypatch, capsys, json.dumps(reply)).strip().endswith("0 row(s)")

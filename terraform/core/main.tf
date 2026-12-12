@@ -5,13 +5,13 @@
 # service account + API keys (Kafka / Schema Registry / Flink), the RTCE
 # reader service account, and its Global API key.
 #
-# existing_environment_id deploys into an environment the attendee already has,
+# existing_environment_id deploys into an environment the deploying user already has,
 # where they may be only EnvironmentAdmin: core then skips the environment, the
-# service accounts, their role bindings and ACLs, and the attendee (user_id)
+# service accounts, their role bindings and ACLs, and the deploying user (user_id)
 # owns every API key instead.
 #
 # Scenario-specific Flink objects (tables, maintained-state INSERTs, the
-# recovery model + agent) are NOT here — they live in terraform/sound-response so
+# dispatch model + agent) are NOT here — they live in terraform/sound-response so
 # the reusable infra stays cleanly separated from the Sound Response schema.
 # ===========================================================================
 

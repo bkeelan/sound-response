@@ -149,7 +149,7 @@ def _resolve_npx() -> str:
         print("  To avoid the wait, install Node 24 LTS:")
     else:
         print("`uv run setup-mcp` needs Node.js, and 'node' isn't on PATH or in the usual places.")
-        print("  The labs themselves don't need it. To use this local Confluent MCP server, install Node 24 LTS:")
+        print("  Sound Response itself doesn't need it. To use this local Confluent MCP server, install Node 24 LTS:")
     if processes.WINDOWS:
         # Not OpenJS.NodeJS.LTS: that is Node 26, which kafka-javascript has no prebuilt binary for yet.
         print("    In PowerShell: winget install --id OpenJS.NodeJS.24 -e --source winget")
