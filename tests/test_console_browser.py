@@ -133,11 +133,12 @@ def open_console(browser, drill_dir, tmp_path):
     """Open the page on drill_dir plus the given dispatches rows; returns (page, problems)."""
     opened = []
 
-    def _open(name, dispatches, crews=(), base=None, fake=False, append=None):
+    def _open(name, dispatches, crews=(), base=None, fake=False, append=None, without=()):
         directory = tmp_path / name
         directory.mkdir()
         for f in (base or drill_dir).glob("*.jsonl"):
-            (directory / f.name).write_bytes(f.read_bytes())
+            if f.name not in without:
+                (directory / f.name).write_bytes(f.read_bytes())
         if dispatches is not None:
             lines = "".join(json.dumps({"key": k, "value": v}) + "\n" for k, v in dispatches)
             (directory / "dispatches.jsonl").write_text(lines, encoding="utf-8")
@@ -474,7 +475,11 @@ def test_tab_reaches_a_pin_button_and_enter_pins_it_and_the_skip_link_lands_on_t
 
 
 def test_first_load_of_the_replay_fits_the_map_and_shows_the_banner(open_console):
-    """A hazard ring plus HIGH facilities is the case that used to throw in fitMap on the first poll."""
+    """A hazard ring plus HIGH facilities is the case that used to throw in fitMap on the first poll.
+
+    The replay also holds real USGS quakes far from the region, which fitMap leaves out, so only the drill rings
+    must fit.
+    """
     page, problems = open_console("replay", None, base=REPLAY, fake=True)
     statuses = page.evaluate("window.__statuses")
     assert not [t for t in statuses if t.startswith("update failed")], statuses  # the first poll, not the second
@@ -484,19 +489,20 @@ def test_first_load_of_the_replay_fits_the_map_and_shows_the_banner(open_console
         """() => {
             const b = map.getBounds(), c = map.getCenter();
             const high = [...lookup.facilities.values()].filter(f => f.risk === 'HIGH');
-            const rings = [...lookup.hazards.values()].filter(h => h.lat != null).map(h => {
+            const rings = [...lookup.hazards.values()].filter(h => h.lat != null && h.is_drill).map(h => {
                 const dLat = ringKm(h) / 111.32, dLon = dLat / Math.cos(h.lat * Math.PI / 180);
                 return [[h.lat - dLat, h.lon - dLon], [h.lat + dLat, h.lon + dLon]];
             });
             const stops = document.querySelectorAll('#map path[tabindex]:not([tabindex="-1"])').length;
             return { n: high.length, rings: rings.length, zoom: map.getZoom(), tabStops: stops,
-                     moved: c.lat !== 47.45 || c.lng !== -122.45,
+                     moved: c.lat !== 47.45 || c.lng !== -122.45, span: b.getEast() - b.getWest(),
                      all: high.every(f => b.contains([f.lat, f.lon])),
                      boxes: rings.every(r => b.contains(L.latLngBounds(r))) };
         }"""
     )
     assert fitted["n"] > 0 and fitted["rings"] == 2 and fitted["all"]
     assert fitted["moved"] and fitted["zoom"] != 9 and fitted["boxes"]  # fitted by the first poll, not the default view
+    assert fitted["span"] < 10  # far-away USGS quakes in the replay do not widen the fit to the Pacific
     assert fitted["tabStops"] == 0  # 120+ unnamed facility paths are not Tab stops
     page.evaluate("poll()")  # a later poll keeps the fit and the status
     assert "update failed" not in page.locator("#status").inner_text()
@@ -709,11 +715,18 @@ def test_the_fold_is_remembered_across_a_reload_and_a_narrow_window_starts_close
 
 
 def test_the_replay_shows_report_pending_briefings_with_the_zone_facts(open_console):
-    page, problems = open_console("no-sitreps", None, base=REPLAY, fake=True)
+    page, problems = open_console("no-sitreps", None, base=REPLAY, fake=True, without=("sitreps.jsonl",))
     cards = page.locator("#briefings .briefing")
     assert cards.count() >= 2
     assert all("Report pending" in t and "High" in t for t in cards.all_inner_texts())
     assert "Zone impact" not in page.locator("aside").inner_text()
+    assert problems == []
+
+
+def test_the_replay_shows_the_recorded_zone_reports(open_console):
+    page, problems = open_console("replay-sitreps", None, base=REPLAY, fake=True)
+    texts = page.locator("#briefings .briefing").all_inner_texts()
+    assert sum("DRILL:" in t for t in texts) >= 2  # the replay carries the agent's reports for the hit zones
     assert problems == []
 
 

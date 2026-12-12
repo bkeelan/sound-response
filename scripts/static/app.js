@@ -466,8 +466,8 @@ function settledLine(g, ctx) {
   return null;
 }
 // One control line per card: the options share a reason and the operator picks one crew, so a line per option doubles the card.
-// One phrase, so a screen reader reads it as one sentence. Nothing reads the decisions topic yet, so "recorded" is
-// the honest claim, and under --fake it went to a local file rather than Kafka.
+// One phrase, so a screen reader reads it as one sentence. The claim is "recorded": the decision is written to the
+// decisions topic (under --fake, a local file) and read back for the card's status.
 function recordedText(d, action) {
   const what = action === "ACCEPT" ? `accept ${optionLabel(d.option_n).toLowerCase()}` : "reject the recommendation";
   const notes = [...(d.is_drill ? ["DRILL"] : []), ...(isFake ? ["offline replay"] : []), "not sent to crews"];
@@ -671,9 +671,14 @@ legend.addTo(map);
 // polls. Shelters are left out: the ones on open cards sit far from the cluster and zoom the map out to the region.
 // The ring's box is plain arithmetic: Leaflet's L.circle#getBounds needs the circle on a map and throws without one.
 let fitKey = "";
+// Only rings centred near the facilities count: the real USGS feed carries quakes from anywhere (a Papua New Guinea
+// event zoomed the map out to the Pacific), and each new far-away event would otherwise force a refit.
+const NEAR_DEG = 1.5;
 function fitMap(state, hazards) {
   const high = state.filter((f) => f.risk === "HIGH");
-  const rings = hazards.filter((h) => h.lat != null && h.lon != null);
+  const placed = state.filter((f) => f.lat != null && f.lon != null);
+  const near = (h) => placed.some((f) => Math.abs(f.lat - h.lat) < NEAR_DEG && Math.abs(f.lon - h.lon) < NEAR_DEG);
+  const rings = hazards.filter((h) => h.lat != null && h.lon != null && near(h));
   const key = [high.map((f) => f.facility_id).sort(), rings.map((h) => h.event_id).sort()].join("|");
   if (key === fitKey) return;
   if (!high.length) { fitKey = key; return; }
