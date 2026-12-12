@@ -1,17 +1,17 @@
 # Sound Response
 
-*When an earthquake hits the Puget Sound region, every High-risk facility gets a recommended crew within minutes. When a shelter fills, a Claude agent running inside Flink re-plans every card that sends people there, in about a minute, without anyone asking.*
+*When an earthquake hits the Puget Sound region, every High-risk facility gets a recommended crew within minutes. When a shelter fills, a Claude agent running inside Flink re-plans every card that sends people there, in under two minutes, without anyone asking.*
 
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** Fictional operator, facilities, crews and shelters; only the USGS and NWS feeds are real. Nothing leaves the demo; not for real emergency decisions.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animated drill in the dispatch console, about 14 seconds: a simulated earthquake turns facilities High, the agent's dispatch cards appear, crews head out, shelter S-02 fills and the affected cards are re-planned, all labelled DRILL."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animation of the Sound Response console during a DRILL: a simulated earthquake turns facilities High and zone briefings appear, the dispatch agent posts cards, clicking a zone focuses the map and its cards, a card is re-planned after shelter S-02 fills, and accepted cards and the briefings' Needs attention lines end the loop."></picture>
 
 **The problem.** After a major earthquake, the duty officer and dispatchers at a regional emergency operations center (EOC) have to decide which damaged facilities get a crew first and where displaced people should go, while the facts keep changing: a second quake, a shelter filling up, a crew already committed elsewhere.
 
-**What Sound Response does.** It keeps one picture current for them. Real feeds from the U.S. Geological Survey (USGS) and the National Weather Service (NWS), plus a scripted earthquake drill, stream through Kafka and Flink SQL into Lightning Tables: Confluent's low-latency, SQL-queryable view of Kafka topics, which the console and the agent both read. For every facility that turns High risk, a dispatch agent (Claude, running inside Flink) writes a **dispatch card**: two crew options (a recommended and an alternate crew, with ETAs), a shelter, and a one-line reason. Each crew option is one row in the `dispatches` table. When a shelter fills, the pipeline notices every card that sends people there and the agent re-plans it. The dispatcher reviews the cards on a map console and accepts or rejects them.
+**What Sound Response does.** It keeps one picture current for them. Real feeds from the U.S. Geological Survey (USGS) and the National Weather Service (NWS), plus a scripted earthquake drill, stream through Kafka and Flink SQL into Lightning Tables: Confluent's low-latency, SQL-queryable view of Kafka topics, which the console and the agents read. Two streaming agents (Claude, running inside Flink) do the writing. For every facility that turns High risk, Flink ranks the crews by distance and ETA, and the **dispatch agent** reads live shelter space, picks the shelter and writes the reason the duty officer reads: a **dispatch card** with a recommended and an alternate crew. When a shelter fills, the pipeline notices every card that sends people there and the dispatch agent re-plans it. For each affected NWS forecast zone (e.g. WAZ316), the **situation-report agent** writes the duty officer a two-sentence report. The dispatcher reviews the cards on a map console and accepts or rejects them; the zone reports sit above the cards.
 
-**The outcome, measured.** In a 40-minute drill on Confluent Cloud, every High-risk facility had a recommended crew about 3 to 6 minutes after the quake, and when a shelter filled, the affected cards were replaced in about a minute. [Measured results](#measured-results) has the numbers.
+**The outcome, measured.** In a 40-minute drill on Confluent Cloud, each affected zone had a situation report about a minute and a half after the quake, every High-risk facility had a recommended crew about 2.5 to 6 minutes after it, and when a shelter filled, the affected cards were replaced in under two minutes. [Measured results](#measured-results) has the numbers.
 
 For context, not comparison: after the 2018 M7.0 Anchorage earthquake, Alaska's transportation department had its emergency operations center running 61 minutes after the quake and published its first situation report at 185 minutes ([Alaska DOT&PF briefing, 2019](https://dot.alaska.gov/comm/legislative/briefings/2019/DOTPF-Earthquake-Response-Brief-2019.PDF), slide 6).
 
@@ -27,9 +27,11 @@ flowchart TB
   end
   subgraph cc["Confluent Cloud"]
     kafka[("Kafka topics")]
-    flink["Flink SQL<br/>exposure → facility risk"]
+    flink["Flink SQL<br/>exposure → facility risk<br/>and zone counts"]
     req["Dispatch request<br/>5 crews ranked by Flink"]
     agent(("Dispatch agent<br/>Claude via AI_RUN_AGENT"))
+    zonereq["Zone report request<br/>first High, then each doubling"]
+    sitrep(("Situation-report agent<br/>Claude via AI_RUN_AGENT"))
     stale["Flink SQL: card sends<br/>people to a full shelter"]
     lt[("Lightning Tables")]
     rtce["Real-Time Context Engine<br/>MCP tool"]
@@ -37,26 +39,29 @@ flowchart TB
   feeds --> kafka
   drill --> kafka
   kafka --> flink
-  flink -->|"facility High<br/>3–6 s after quake"| req
+  flink -->|"facility High<br/>2–3 s after quake"| req
   req --> agent
-  agent -->|"dispatch card<br/>3–6 min after quake"| kafka
+  agent -->|"dispatch card<br/>2.5–6 min after quake"| kafka
+  flink -->|"zone exposure"| zonereq
+  zonereq --> sitrep
+  sitrep -->|"zone report<br/>~1.5 min after quake"| kafka
   kafka --> stale
-  stale -->|"re-plan request<br/>new card ~1 min after full"| agent
+  stale -->|"re-plan request<br/>new card under 2 min after full"| agent
   lt -.-> rtce
   rtce -.->|"live shelter space"| agent
   kafka -->|"commits once a minute"| lt
   lt --> console
   console -->|"Accept / Reject<br/>(recorded)"| kafka
   classDef agentNode fill:#5b2a86,stroke:#5b2a86,color:#ffffff
-  class agent agentNode
+  class agent,sitrep agentNode
 ```
 
-The feed poller, the drill and the console run locally. Everything else is Kafka topics, Flink SQL statements and Lightning Tables in Confluent Cloud. Flink does the arithmetic: exposure, risk, and ranking crews by distance and ETA. The agent reads live shelter space from Lightning Tables through the Real-Time Context Engine (RTCE), which serves them over the Model Context Protocol (MCP), and writes the card. Flink, not the agent, notices when a card sends people to a full shelter and asks the agent again. Times on the arrows are from the measured drill ([Measured results](#measured-results)).
+The feed poller, the drill and the console run locally. Everything else is Kafka topics, Flink SQL statements and Lightning Tables in Confluent Cloud. Each agent is created in Flink SQL and called once per row with `AI_RUN_AGENT` ([below](#the-agents-in-flink-sql)). Flink does the arithmetic: exposure, risk, per-zone counts, and ranking crews by distance and ETA. The dispatch agent reads live shelter space from Lightning Tables through the Real-Time Context Engine (RTCE), which serves them over the Model Context Protocol (MCP), and writes the card. Flink, not the agent, notices when a card sends people to a full shelter and asks the agent again. The situation-report agent works beside it, on its own trigger: when a zone's first facility turns High and each time its High count doubles (2, 4, 8, 16), Flink hands it that zone's counts and it writes a two-sentence report, which the console shows above the cards. A quake can move a count past several levels at once, so in the drill each zone got one report per quake. Times on the arrows are from the measured drill ([Measured results](#measured-results)).
 
-### The agent, in Flink SQL
+### The agents, in Flink SQL
 
 ```sql
--- trimmed; full text in sql/40, sql/41, sql/42 and sql/44
+-- trimmed; full text in sql/40, sql/41, sql/42, sql/44, sql/48 and sql/49
 CREATE MODEL IF NOT EXISTS dispatch_model ...
 WITH ('provider' = 'confluent', 'confluent.model' = 'anthropic.claude-sonnet-4-6', ...);
 
@@ -72,59 +77,77 @@ USING TOOLS rtce_context ...;
 INSERT INTO dispatches ...
   FROM fresh AS f,
   LATERAL TABLE(AI_RUN_AGENT('dispatch_agent', CONCAT('facility_id=', f.facility_id, ...)))
+
+CREATE AGENT IF NOT EXISTS sitrep_agent
+USING MODEL dispatch_model
+USING PROMPT 'You are the situation-report agent of a FICTIONAL regional emergency operations center for Puget Sound. ...'
+WITH ('max_iterations' = '5', 'handle_exception' = 'continue');
+
+INSERT INTO sitreps ...
+  FROM fresh AS f,
+  LATERAL TABLE(AI_RUN_AGENT('sitrep_agent', CONCAT('zone=', f.nws_zone, ...)))
 ```
 
 Full statements: [sql/40 model](terraform/sound-response/sql/40-model-dispatch.sql), [sql/41 RTCE tool](terraform/sound-response/sql/41-tool-rtce.sql), [sql/42 dispatch agent](terraform/sound-response/sql/42-agent-dispatch.sql), [sql/44 agent call and reply parsing](terraform/sound-response/sql/44-insert-dispatches.sql). The re-plan ([sql/47](terraform/sound-response/sql/47-insert-replanned-dispatches.sql)) calls the same agent with the full shelter named in the task.
 
+The situation-report agent ([sql/48 agent](terraform/sound-response/sql/48-agent-sitrep.sql), [sql/49 agent call and reply parsing](terraform/sound-response/sql/49-insert-sitreps.sql)) is a separate agent because it has a different reader and a different trigger: the duty officer's picture of a zone, not a crew choice for a facility. It has no tools: every fact it reports is a count Flink already computed and put in its task, so it has nothing to look up and nothing to invent from. It reuses the dispatch agent's model and its `DRILL:` rule.
+
 ## What happens in a drill
 
-The scripted drill (seed 42, real time) seeds 120 fictional facilities, 20 crews and 4 shelters, then plays a 40-minute timeline. Times are drill time: T+3:00 means three minutes after the drill starts. The measurements are from the drill run on Confluent Cloud on 2026-12-11.
+The scripted drill (seed 42, real time) seeds 120 fictional facilities, 20 crews and 4 shelters, then plays a 40-minute timeline. Times are drill time: T+3:00 means three minutes after the drill starts. The measurements are from the drill run on Confluent Cloud on 2026-12-12.
 
 | Drill time | What happens |
 | --- | --- |
-| T+3:00 | A simulated M6.1 earthquake 12 km southwest of Tacoma. Within 3 to 6 seconds Flink marks **23 facilities High** risk. |
-| about T+6 to T+9 | The agent writes a dispatch card for each High facility, and the console shows it at the next once-a-minute Lightning commit: two crew options with ETAs, a shelter, and the agent's reason. The agent's reply line starts with `DRILL:` (sql/44 drops a drill reply without it), and every card is labelled DRILL. |
-| T+10:00 | An M5.4 aftershock 8 km northeast of Olympia. **4 more facilities turn High (27 in all)**, and about three minutes later the agent writes cards for the 5 facilities whose risk now comes from the aftershock (the 4 new ones and a clinic that was already High). |
-| T+15:30 | Shelter S-02 runs out of space. Flink flags every open card that sends people there; about a minute later the agent has re-planned **4 facilities** to other shelters, and their 8 old crew options are struck through as Withdrawn (status SUPERSEDED in the data). |
+| T+3:00 | A simulated M6.1 earthquake 12 km southwest of Tacoma. Within 2 seconds Flink marks **23 facilities High** risk, in three NWS zones. |
+| about T+4:35 | The situation-report agent writes one report for each of the three zones (18, 4 and 1 High facilities), for example "DRILL: Zone WAZ316: 18 facilities at High risk; 4,574 occupants in High or Elevated facilities." The console shows them under Zone briefings, beside each zone's live counts and what still needs attention. |
+| about T+5:30 to T+9 | The dispatch agent writes a dispatch card for each High facility, and the console shows it at the next once-a-minute Lightning commit: two crew options with ETAs, a shelter, and the agent's reason. Each agent's reply line starts with `DRILL:` (sql/44 and sql/49 drop a drill reply without it), and every card and report is labelled DRILL. |
+| T+10:00 | An M5.4 aftershock 8 km northeast of Olympia. **4 more facilities turn High (27 in all)**. The zone it hit goes from 1 to 5 High facilities and gets a new report about 2.5 minutes later; about 4 minutes after the aftershock the dispatch agent writes cards for the 5 facilities whose risk now comes from the aftershock (the 4 new ones and a clinic that was already High). |
+| T+15:30 | Shelter S-02 runs out of space. Flink flags every open card that sends people there; under two minutes later the dispatch agent has re-planned **3 facilities** to other shelters, and their 6 old crew options are struck through as Withdrawn (status SUPERSEDED in the data). |
+| T+17:30 to T+36 | The operator accepts 8 crew options in the console; each Accept is recorded on the `decisions` topic. |
 | T+40:00 | Both quakes expire and every facility returns to Normal. |
 
-SQL for each step: [sql/31 facility exposure](terraform/sound-response/sql/31-facility-exposure.sql), [sql/32 facility state](terraform/sound-response/sql/32-facility-state.sql), [sql/33 zone impact](terraform/sound-response/sql/33-zone-impact.sql), [sql/43 dispatch requests](terraform/sound-response/sql/43-insert-dispatch-requests.sql), [sql/44 dispatches](terraform/sound-response/sql/44-insert-dispatches.sql), [sql/45 stale dispatches](terraform/sound-response/sql/45-insert-stale-dispatches.sql), [sql/46 re-plan requests](terraform/sound-response/sql/46-insert-replan-requests.sql), [sql/47 re-planned dispatches](terraform/sound-response/sql/47-insert-replanned-dispatches.sql).
+SQL for each step: [sql/31 facility exposure](terraform/sound-response/sql/31-facility-exposure.sql), [sql/32 facility state](terraform/sound-response/sql/32-facility-state.sql), [sql/33 zone impact](terraform/sound-response/sql/33-zone-impact.sql), [sql/48 zone report triggers](terraform/sound-response/sql/48-insert-sitrep-triggers.sql), [sql/49 situation reports](terraform/sound-response/sql/49-insert-sitreps.sql), [sql/43 dispatch requests](terraform/sound-response/sql/43-insert-dispatch-requests.sql), [sql/44 dispatches](terraform/sound-response/sql/44-insert-dispatches.sql), [sql/45 stale dispatches](terraform/sound-response/sql/45-insert-stale-dispatches.sql), [sql/46 re-plan requests](terraform/sound-response/sql/46-insert-replan-requests.sql), [sql/47 re-planned dispatches](terraform/sound-response/sql/47-insert-replanned-dispatches.sql).
 
-![Dispatch console with a DRILL banner, 14 cards awaiting decision, 27 High-risk facilities and 14 of 20 crews assigned, a map of the southern Puget Sound with High-risk markers inside two dashed DRILL quake circles, and dispatch cards on the right.](docs/images/console-overview.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/console-overview-dark.png"><img src="docs/images/console-overview.png" alt="Dispatch console during an earthquake DRILL: map with large red High-risk markers inside two dashed DRILL quake circles, three zone briefings with Needs attention lines, and dispatch cards."></picture>
 
-| A dispatch card | After the shelter fills |
-| --- | --- |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-closeup-dark.png"><img src="docs/images/card-closeup.png" alt="Pinned dispatch card for Orchard Ridge Clinic, labelled DRILL and Critical priority, with the agent's reason, a recommended and an alternate medical crew with minutes away and shelter, and Accept or Reject buttons."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/replan-dark.png"><img src="docs/images/replan.png" alt="Re-planned dispatch card for Plover Flats Clinic whose new recommended crew C-03 is en route, with two struck-through Withdrawn options that say &quot;Replaced by crew C-03 (re-plan)&quot; and &quot;Replaced by crew C-04 (re-plan)&quot;."></picture> |
-| Two crew options, a shelter and the agent's reason. | After shelter S-02 filled, the re-plan request named it as full and the agent chose another shelter: the old options show as Withdrawn and the new ones send people to another shelter. |
+| Zone briefings | A dispatch card | After the shelter fills |
+| --- | --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/briefing-closeup-dark.png"><img src="docs/images/briefing-closeup.png" alt="Zone briefings: Tacoma, Olympia and other-area cards, each with live High/Elevated/occupant counts, open shelter spaces, an amber Needs attention line and the situation-report agent's DRILL report."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-closeup-dark.png"><img src="docs/images/card-closeup.png" alt="Pinned dispatch card for Wagtail Ridge Health Clinic: DRILL, Critical, M6.1 quake tags, recommended and alternate crew in a label column, the agent's reason, and Accept recommended, Accept alternate and Reject buttons."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/replan-dark.png"><img src="docs/images/replan.png" alt="Re-planned card for Plover Flats Clinic: crew C-04 en route, the agent's reason saying shelter S-02 was eliminated as full, and an open history of two struck-through withdrawn options linked &quot;Replaced by crew C-04 / C-01 (re-plan)&quot;."></picture> |
+| Each zone's live counts, what still needs attention, and the situation-report agent's newest report. A report keeps the counts it was written from, while the "Now:" line above it is live, so the two can differ (shelter spaces, for example). | Two crew options, a shelter and the agent's reason. The same nearest crew can be recommended at several facilities; the card then says "Same crew also recommended at: …" and the operator's Accept decides. | After shelter S-02 filled, the re-plan request named it as full and the agent chose another shelter: the old options show as Withdrawn and the new ones send people to another shelter. |
 
 ## Measured results
 
-Measured on Confluent Cloud in a full drill at real time (seed 42, 2026-12-11), from the timestamps the pipeline writes into its tables (`flagged_at`, when a facility turned High, and `recommended_at`, when its card was written, on each dispatch row; `as_of` on each shelter). These are drill measurements, not a comparison with any real operations center.
+Measured on Confluent Cloud in a full drill at real time (seed 42, 2026-12-12), from the timestamps the pipeline writes into its tables: `occurred_at` on each hazard event (the quake); `flagged_at`, when a facility turned High, and `recommended_at`, when its card was written, on each dispatch row; `written_at` on each situation report; `as_of` on each shelter. These are drill measurements, not a comparison with any real operations center.
 
 | Step | Measured |
 | --- | --- |
-| Quake → facility marked High | 3 to 6 seconds |
-| Facility High → dispatch card written, first quake (23 facilities) | 2 min 54 s to 5 min 35 s, average 4 min 14 s |
-| Facility High → dispatch card written, aftershock (5 facilities) | 2 min 56 s to 3 min 26 s, average 3 min 10 s |
-| Dispatch cards written | 28 cards for 27 facilities (one facility had a card for each quake), 2 crew options each, all labelled DRILL |
-| Shelter full → replacement card | 48 to 67 seconds, for 4 facilities (their 8 old crew options shown as Withdrawn) |
-| Pipeline health after the drill (`uv run status`) | 8 statements running, 22 completed, 0 failed; 9 of 9 Lightning Tables active |
-| Cloud cost of the session (about 1.5 hours, one drill) | about $12 of Confluent Cloud credit |
+| Quake → facility marked High | 1.8 s (first quake, 23 facilities) and 2.8 s (aftershock, 5 facilities) |
+| Quake → situation report written | 1 min 36 s, 1 min 38 s and 1 min 39 s for the three zones the first quake hit; 2 min 41 s after the aftershock for the new report on the zone it hit |
+| Facility High → dispatch card written, first quake (23 facilities) | 2 min 32 s to 6 min 5 s, median 4 min 44 s |
+| Facility High → dispatch card written, aftershock (5 facilities) | 3 min 36 s to 4 min 7 s, median 3 min 52 s |
+| Dispatch cards written | 28 cards for 27 facilities (one facility had a card for each quake), 2 crew options each, all labelled DRILL; 27 facilities High at the peak |
+| Situation reports written | 3 zones, plus 1 updated report after the aftershock, all labelled DRILL |
+| Shelter full → replacement card | 1 min 35 s to 1 min 50 s, for 3 facilities (their 6 old crew options shown as Withdrawn). The full moment is the shelter's `as_of` on the first row showing 0 spaces (20:57:34 UTC), which is the drill's scripted fill (T+15:30). |
+| Operator decisions | 8 Accepts recorded through the console |
+| Pipeline health before the drill (`uv run status`) | 11 statements running, 26 completed, 0 failed; 10 of 10 Lightning Tables active; none pending at the pool's cap |
+| Cloud cost of one session (2026-12-11, about 1.5 hours, one drill) | about $12 of Confluent Cloud credit |
 
-The console reads through Lightning Tables, which take Flink's output at a once-a-minute commit, so a card can reach the map up to a minute after it is written.
+The console reads through Lightning Tables, which take Flink's output at a once-a-minute commit, so a card or report can reach the console up to a minute after it is written.
+
+Known limit: a zone is reported at the highest level its High count crossed in one update, and a single update can take a zone from 0 to 18 High, so in practice each zone gets one report per quake rather than one per doubling. Reporting each step of a jump is future work.
 
 ## Choose your path
 
 | You want to | Start here |
 | --- | --- |
-| See it without installing anything | The images on this page and the [Stream Lineage view of the agent path](docs/images/lineage-agent-path.png) (Stream Lineage is Confluent Cloud's live graph of producers, topics and Flink statements) |
+| See it without installing anything | The images on this page and the [Stream Lineage view of the agent paths](docs/images/lineage-agent-path.png) (Stream Lineage is Confluent Cloud's live graph of producers, topics and Flink statements) |
 | Run the console on your machine, no cloud account | [Replay a recorded drill](#replay-a-recorded-drill-offline) (needs only uv) |
 | Run a drill on Confluent Cloud | [Prerequisites](#prerequisites), [Quick start](#quick-start), then [docs/runbook.md](docs/runbook.md) |
 | Read the pipeline | [How it works](#how-it-works), [docs/data-model.md](docs/data-model.md), [terraform/sound-response/sql/](terraform/sound-response/sql/) |
 
 ### Replay a recorded drill offline
 
-[`data/drill-replay/`](data/drill-replay/) is a snapshot of the Lightning Tables taken during a real cloud drill, with the re-plan visible. The console serves it with the status line "Offline replay of a recorded drill — not live":
+[`data/drill-replay/`](data/drill-replay/) is a snapshot of the Lightning Tables taken at about T+39 in a real cloud drill on 2026-12-12 (36 minutes after the first quake), with 27 High facilities, the re-plan, three zone situation reports and the 8 Accepts the operator recorded. The console serves it with the status line "Offline replay of a recorded drill — not live":
 
 ```shell
 uv run console --fake data/drill-replay    # then open http://127.0.0.1:8000
@@ -132,7 +155,7 @@ uv run console --fake data/drill-replay    # then open http://127.0.0.1:8000
 
 In the replay, Accept and Reject are recorded locally in `tmp/decisions.jsonl` (gitignored), never in the replay folder, and the card says "Recorded locally (DRILL, offline replay, not sent to crews)".
 
-Or generate the drill's input data yourself. This needs no cloud either, but without Flink every facility stays Normal and there are no cards:
+Or generate the drill's input data yourself. This needs no cloud either, but without Flink every facility stays Normal and there are no cards or reports:
 
 ```shell
 uv run drill --drill --dry-run tmp/drill-dry-run   # one JSONL file per topic
@@ -193,7 +216,7 @@ Deploy creates everything, including the cluster.
 git clone https://github.com/bkeelan/sound-response.git
 cd sound-response
 confluent login       # only if you signed up to Confluent Cloud with SSO
-uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agent, Lightning Tables
+uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agents, Lightning Tables
 uv run status         # every row ✓; the agents row reads "? unknown" because the CLI cannot list Flink agents yet
 ```
 
@@ -226,7 +249,7 @@ uv run stop                    # pause: stop every running Flink statement; safe
 uv run destroy                 # tear everything down; enter y to confirm
 ```
 
-A deployment bills while it exists. The session measured above (about 1.5 hours with one 40-minute drill) used about $12 of credit. Prices are on the Confluent Cloud price list; none are quoted here.
+A deployment bills while it exists. A session of about 1.5 hours with one 40-minute drill (2026-12-11) used about $12 of credit. Prices are on the Confluent Cloud price list; none are quoted here.
 
 | State | What is billed |
 | --- | --- |
@@ -242,20 +265,21 @@ Every Flink object is one SQL file in [terraform/sound-response/sql/](terraform/
 
 - **Ingest.** [`hazard-ingest`](scripts/hazard_ingest.py) polls the USGS past-hour earthquake feed and NWS active alerts for Washington into `hazard_raw`; [sql/30 hazard events](terraform/sound-response/sql/30-hazard-events-from-raw.sql) normalizes them into `hazard_events`. The [drill](scripts/drill.py) writes simulated hazards, facilities, crews, shelters and bridge sensors directly (SQL files 20 to 27).
 - **Current state in Flink.** [sql/31 facility exposure](terraform/sound-response/sql/31-facility-exposure.sql) joins each hazard with every facility (distance from the epicenter, or the NWS zone); [sql/32 facility state](terraform/sound-response/sql/32-facility-state.sql) turns exposure and criticality into risk (Normal, Elevated, High); [sql/33 zone impact](terraform/sound-response/sql/33-zone-impact.sql) rolls it up per NWS zone with people exposed, crews available and shelter spaces.
-- **Ranking before the agent.** [sql/43 facility crew ranking](terraform/sound-response/sql/43-materialize-facility-crew-ranking.sql) keeps the five nearest suitable available crews for every facility with ETAs, so the model picks from a ranked list instead of doing arithmetic. When a facility first turns High for a quake, [sql/43 dispatch requests](terraform/sound-response/sql/43-insert-dispatch-requests.sql) queues it once with that list attached.
-- **The streaming agent.** [sql/40 model](terraform/sound-response/sql/40-model-dispatch.sql) is Claude Sonnet 4.6 through Confluent's managed model provider; [sql/41 RTCE tool](terraform/sound-response/sql/41-tool-rtce.sql) is its one tool, `rtce_context`, which reaches Lightning Tables through the RTCE over MCP (the agent uses its `queryData` call); [sql/42 dispatch agent](terraform/sound-response/sql/42-agent-dispatch.sql) is the agent and its prompt. [sql/44 dispatches](terraform/sound-response/sql/44-insert-dispatches.sql) calls it with `AI_RUN_AGENT` (the Flink function that runs an agent once per row) for each request, and Flink parses its one-line reply into two crew options. The split is deliberate: Flink does the arithmetic (distances, ETAs, ranking) so the result is deterministic and auditable; the agent does what Flink cannot freeze into the request. It reads shelter space at the moment it decides, chooses the shelter, and writes the one-sentence reason a duty officer reads. When a shelter fills, it is asked again with that shelter excluded.
+- **Ranking before the dispatch agent.** [sql/43 facility crew ranking](terraform/sound-response/sql/43-materialize-facility-crew-ranking.sql) keeps the five nearest suitable available crews for every facility with ETAs, so the model picks from a ranked list instead of doing arithmetic. When a facility first turns High for a quake, [sql/43 dispatch requests](terraform/sound-response/sql/43-insert-dispatch-requests.sql) queues it once with that list attached.
+- **The dispatch agent.** [sql/40 model](terraform/sound-response/sql/40-model-dispatch.sql) is Claude Sonnet 4.6 through Confluent's managed model provider; [sql/41 RTCE tool](terraform/sound-response/sql/41-tool-rtce.sql) is its one tool, `rtce_context`, which reaches Lightning Tables through the RTCE over MCP (the agent uses its `queryData` call); [sql/42 dispatch agent](terraform/sound-response/sql/42-agent-dispatch.sql) is the agent and its prompt. [sql/44 dispatches](terraform/sound-response/sql/44-insert-dispatches.sql) calls it with `AI_RUN_AGENT` (the Flink function that runs an agent once per row) for each request, and Flink parses its one-line reply into two crew options. The split is deliberate: Flink does the arithmetic (distances, ETAs, ranking) so the result is deterministic and auditable; the agent does what Flink cannot freeze into the request. It reads shelter space at the moment it decides, chooses the shelter, and writes the one-sentence reason a duty officer reads. When a shelter fills, it is asked again with that shelter excluded.
 - **Re-plan.** [sql/45 stale dispatches](terraform/sound-response/sql/45-insert-stale-dispatches.sql) marks a card stale when its recommended option is still offered and its shelter has no spaces left; [sql/46 re-plan requests](terraform/sound-response/sql/46-insert-replan-requests.sql) queues each stale card once; [sql/47 re-planned dispatches](terraform/sound-response/sql/47-insert-replanned-dispatches.sql) asks the same agent again, told which shelter is full, writes the new options under a `#R1` key and marks the old ones SUPERSEDED with a link to their replacement.
-- **Serving.** Nine topics are Lightning Tables (facilities, crews, crew telemetry, shelter inventory, hazard events, facility state, zone impact, dispatches, decisions). The [console](scripts/console.py) (FastAPI and Leaflet) and the agent query them with plain SQL.
+- **The situation-report agent.** [sql/48 zone report triggers](terraform/sound-response/sql/48-insert-sitrep-triggers.sql) watches `zone_impact` and records the first time each zone reaches 1, 2, 4, 8 or 16 High facilities; [sql/48 zone report requests](terraform/sound-response/sql/48-insert-sitrep-requests.sql) queues each of those once; [sql/48 situation-report agent](terraform/sound-response/sql/48-agent-sitrep.sql) is the agent and its prompt; [sql/49 situation reports](terraform/sound-response/sql/49-insert-sitreps.sql) runs it with `AI_RUN_AGENT` and keeps one current report per NWS zone in `sitreps`. The console shows them under **Zone briefings** at the top of its side panel: each zone's live counts, its newest report, and what still needs attention; a zone name focuses the map on that zone's High facilities.
+- **Serving.** Ten topics are Lightning Tables (facilities, crews, crew telemetry, shelter inventory, hazard events, facility state, zone impact, dispatches, decisions, situation reports). The [console](scripts/console.py) (FastAPI and Leaflet) and the dispatch agent query them with plain SQL.
 
-![Two rows of Stream Lineage nodes, the dispatch path from dispatch_candidates to dispatches above and the re-plan loop from stale_dispatches through replan_requests back to dispatches below.](docs/images/lineage-agent-path.png)
+![Stream Lineage nodes in three groups: the situation-report agent from zone_impact through sitrep_triggers and sitrep_requests to sitreps, the dispatch agent from dispatch_candidates through dispatch_requests to dispatches, and the re-plan loop from dispatches through stale_dispatches and replan_requests back to dispatches.](docs/images/lineage-agent-path.png)
 
-*Recomposed from a Stream Lineage export in Confluent Cloud, not a raw screenshot: the node boxes are cut from the export and the arrows are redrawn. Top row, the dispatch path; bottom row, the re-plan loop (dispatches → stale_dispatches → replan_requests → re-planned dispatches).*
+*Recomposed from Stream Lineage grabs taken in Confluent Cloud during the drill, not a raw screenshot: the node boxes are cut from the real grabs and the arrows are redrawn.*
 
-[docs/data-model.md](docs/data-model.md) has every topic, column and key, the risk rule, the drill clock and the agent's reply format.
+[docs/data-model.md](docs/data-model.md) has every topic, column and key, the risk rule, the drill clock and both agents' reply formats.
 
 ## Safety and data provenance
 
-- **Labelled.** Every hazard row and every table derived from it carries `source` and `is_drill`, and no join or aggregation drops them. When `is_drill` is true, the agent's reply line starts with `DRILL:` (a drill reply without it is dropped), and the console shows DRILL on every simulated item.
+- **Labelled.** Every hazard row and every table derived from it carries `source` and `is_drill`, and no join or aggregation drops them. When `is_drill` is true, each agent's reply line starts with `DRILL:` (a drill reply without it is dropped), and the console shows DRILL on every simulated item.
 - **Fictional.** Facilities, crews, shelters, sensors and the operator are invented; no real agency, hospital, school or company is named.
 - **Real data is only the public hazard feeds.** USGS earthquakes and NWS alerts, attributed in the console while a real hazard is on the map. No personal data.
 - **No outbound actions.** Agents write only to Kafka topics, and the console only reads state and records decisions. Nothing sends a message or dispatches anything outside the demo.
@@ -312,7 +336,7 @@ uv run local-smoke         # produce with --local, read every topic back, print 
 docker compose down -v     # stop and delete the broker's data
 ```
 
-Add `--local` (or set `SOUND_RESPONSE_LOCAL=1`; in PowerShell `$env:SOUND_RESPONSE_LOCAL = "1"`) to `uv run drill`, `uv run hazard-ingest` or `uv run console --fake DIR` to produce to the local broker. Flink, Lightning Tables and the agent cannot run locally, so a schema or key mismatch against the Flink DDL still only shows up on Confluent Cloud.
+Add `--local` (or set `SOUND_RESPONSE_LOCAL=1`; in PowerShell `$env:SOUND_RESPONSE_LOCAL = "1"`) to `uv run drill`, `uv run hazard-ingest` or `uv run console --fake DIR` to produce to the local broker. Flink, Lightning Tables and the agents cannot run locally, so a schema or key mismatch against the Flink DDL still only shows up on Confluent Cloud.
 
 </details>
 
