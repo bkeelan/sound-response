@@ -893,6 +893,7 @@ NEWEST_FIRST: dict[str, str] = {
     # Materialized tables have no as_of; updated_at is the newest input time behind each row (sql/32, sql/33).
     "facility_state": "updated_at",
     "zone_impact": "updated_at",
+    "dispatches": "recommended_at",
 }
 
 

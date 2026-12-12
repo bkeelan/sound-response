@@ -62,6 +62,7 @@ locals {
     facility_state    = "Current risk (OK, WATCH, HIGH) of every facility with the event driving it, source and is_drill. Each upsert is kept as a version: order by updated_at DESC and take the first row per key."
     zone_impact       = "Per NWS zone: facilities HIGH and WATCH, people exposed, crews available, shelter spaces, and the drill/real split of HIGH facilities. Each upsert is kept as a version: order by updated_at DESC and take the first row per key."
     decisions         = "Operator ACCEPT or REJECT decisions on dispatch options, keyed by dispatch_id. Simulated when is_drill is true."
+    dispatches        = "Dispatch agent's crew options for HIGH-risk facilities, two per facility and event, with crew, ETA, shelter, reason, status and is_drill. Order by recommended_at DESC and take the first row per key."
   } : {}
 }
 
@@ -220,7 +221,7 @@ resource "confluent_flink_statement" "zone_impact" {
 # Each one waits for the statement that creates its topic: enabling Lightning on a topic that
 # doesn't exist yet leaves the table stuck in FAILED. Topics of tables that later tickets create
 # are added here with their own depends_on:
-#   dispatches, sitreps
+#   sitreps
 resource "confluent_rtce_topic" "served" {
   for_each = local.lightning_topics
 
@@ -239,5 +240,317 @@ resource "confluent_rtce_topic" "served" {
     confluent_flink_statement.facility_state,
     confluent_flink_statement.zone_impact,
     terraform_data.zone_impact_wait,
+    confluent_flink_statement.dispatches,
+    terraform_data.dispatches_wait,
+  ]
+}
+
+# ===========================================================================
+# Streaming agent: dispatch pipeline (sql/40-44)
+#
+# Order: model, tool and agent log (40-42) -> agent (42) -> dispatches table (43) and, via `served`, its Lightning Table ->
+# impacted_facilities table and INSERT (43) -> facility_crew_ranking, dispatch_candidates, dispatch_requests (43) -> INSERT into dispatches (44).
+# `rtce-connection`, which the tool uses, is created by `uv run deploy` (scripts/setup_rtce.py), not here; it
+# must exist before this apply reaches the tool statement.
+# ===========================================================================
+
+locals {
+  dispatch_base = {
+    model     = { name = "sound-model-dispatch", file = "sql/40-model-dispatch.sql" }
+    tool      = { name = "sound-tool-rtce", file = "sql/41-tool-rtce.sql" }
+    agent_log = { name = "sound-table-dispatch-agent-log", file = "sql/42-table-agent-log.sql" }
+  }
+}
+
+# Model, tool and log table are independent of each other.
+resource "confluent_flink_statement" "dispatch_base" {
+  for_each = local.dispatch_base
+
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = each.value.name
+  statement      = file("${path.module}/${each.value.file}")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+# Same catalog lag as the source tables: CREATE AGENT resolves the model and the tool by name, so it waits.
+# 60 s is the house value, not a measured bound for models and tools.
+resource "terraform_data" "dispatch_base_wait" {
+  triggers_replace = [for s in confluent_flink_statement.dispatch_base : s.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "dispatch_agent" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-agent-dispatch"
+  statement      = file("${path.module}/sql/42-agent-dispatch.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.dispatch_base, terraform_data.dispatch_base_wait]
+}
+
+resource "terraform_data" "dispatch_agent_wait" {
+  triggers_replace = [confluent_flink_statement.dispatch_agent.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+# --- dispatches (the agent's output) and its Lightning Table --------------------------------
+resource "confluent_flink_statement" "dispatches" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-dispatches"
+  statement      = file("${path.module}/sql/43-table-dispatches.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "dispatches_wait" {
+  triggers_replace = [confluent_flink_statement.dispatches.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+# Its Lightning Table is enabled by confluent_rtce_topic.served (local.lightning_topics).
+
+# --- impacted_facilities: first HIGH per facility per event ----------------------------------
+resource "confluent_flink_statement" "impacted_facilities" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-impacted-facilities"
+  statement      = file("${path.module}/sql/43-table-impacted-facilities.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "impacted_facilities_wait" {
+  triggers_replace = [confluent_flink_statement.impacted_facilities.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_impacted_facilities" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-impacted-facilities"
+  statement      = file("${path.module}/sql/43-insert-impacted-facilities.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.facility_state,
+    terraform_data.facility_state_wait,
+    confluent_flink_statement.impacted_facilities,
+    terraform_data.impacted_facilities_wait,
+  ]
+}
+
+# --- facility_crew_ranking (MATERIALIZED TABLE): standing Top-5 crews per facility -------------
+# Reads facilities and crews (source tables, created and waited on above).
+resource "confluent_flink_statement" "facility_crew_ranking" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-materialize-facility-crew-ranking"
+  statement      = file("${path.module}/sql/43-materialize-facility-crew-ranking.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [confluent_flink_statement.source, terraform_data.catalog_wait]
+}
+
+resource "terraform_data" "facility_crew_ranking_wait" {
+  triggers_replace = [confluent_flink_statement.facility_crew_ranking.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+# --- dispatch_candidates: impacted facility + its crew ranking (regular join, upsert) -------
+resource "confluent_flink_statement" "dispatch_candidates" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-dispatch-candidates"
+  statement      = file("${path.module}/sql/43-table-dispatch-candidates.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "dispatch_candidates_wait" {
+  triggers_replace = [confluent_flink_statement.dispatch_candidates.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_dispatch_candidates" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-dispatch-candidates"
+  statement      = file("${path.module}/sql/43-insert-dispatch-candidates.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.insert_impacted_facilities,
+    confluent_flink_statement.facility_crew_ranking,
+    terraform_data.facility_crew_ranking_wait,
+    confluent_flink_statement.dispatch_candidates,
+    terraform_data.dispatch_candidates_wait,
+  ]
+}
+
+# --- dispatch_requests: first version of each candidate row, append-only (the agent's queue) --
+resource "confluent_flink_statement" "dispatch_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-dispatch-requests"
+  statement      = file("${path.module}/sql/43-table-dispatch-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "dispatch_requests_wait" {
+  triggers_replace = [confluent_flink_statement.dispatch_requests.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_dispatch_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-dispatch-requests"
+  statement      = file("${path.module}/sql/43-insert-dispatch-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.insert_dispatch_candidates,
+    confluent_flink_statement.dispatch_requests,
+    terraform_data.dispatch_requests_wait,
+  ]
+}
+
+# --- The agent run: dispatch_requests -> dispatch_agent -> dispatches ----------------------
+# Last in the chain: it needs the agent, the staged rows, the dispatches table, and (when Lightning is on) its
+# Lightning Table, because the agent's shelter query and `drill --auto-accept` both read Lightning.
+resource "confluent_flink_statement" "insert_dispatches" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-dispatches"
+  statement      = file("${path.module}/sql/44-insert-dispatches.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.dispatch_agent,
+    terraform_data.dispatch_agent_wait,
+    confluent_flink_statement.insert_dispatch_requests,
+    confluent_flink_statement.dispatches,
+    terraform_data.dispatches_wait,
+    confluent_rtce_topic.served,
   ]
 }
