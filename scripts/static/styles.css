@@ -18,6 +18,7 @@ aside section { background:var(--card); border-radius:6px; padding:8px; }
 .opt-label { font-weight:700; }
 .decide-label, .sent { font-style:italic; opacity:.8; margin-right:4px; }
 .legend { background:var(--card); color:var(--fg); padding:6px 8px; border-radius:6px; font-size:12px; line-height:1.6; }
+.offer-sw { display:inline-block; width:18px; border-top:2px dotted #ef6c00; margin:0 4px 3px 8px; }
 .route-sw { display:inline-block; width:18px; border-top:2px dashed #1565c0; margin:0 4px 3px 8px; }
 .card { border-bottom:1px solid #8883; padding:4px 0; font-size:12px; }
 .card button { margin-right:4px; }

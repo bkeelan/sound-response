@@ -17,8 +17,11 @@ const OPEN_STATUSES = ["OFFERED", "ACCEPTED"];
 const map = L.map("map").setView([47.45, -122.45], 9);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 18, attribution: "&copy; OpenStreetMap contributors" }).addTo(map);
+// Facility markers get their own pane above the overlay pane: a hazard ring or shelter ring is drawn after them and
+// its fill swallows every click and tooltip on the facilities inside it, which is exactly where the action is.
+map.createPane("facilities").style.zIndex = 450;
 const layers = { facilities: L.layerGroup().addTo(map), hazards: L.layerGroup().addTo(map),
-  crews: L.layerGroup().addTo(map), shelters: L.layerGroup().addTo(map) };
+  crews: L.layerGroup().addTo(map), shelters: L.layerGroup().addTo(map), focus: L.layerGroup().addTo(map) };
 
 const $ = (id) => document.getElementById(id);
 function el(tag, text, cls) { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; }
@@ -45,8 +48,9 @@ function drawFacilities(rows) {
   lookup.facilities = new Map(rows.map((f) => [f.facility_id, f]));
   for (const f of rows) {
     const m = L.circleMarker([f.lat, f.lon], { radius: f.risk === "HIGH" ? 9 : 6, color: "#fff", weight: 1,
-      fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9 });
+      fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9, pane: "facilities" });
     m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
+    m.on("click", () => pinFacility(f.facility_id));
     m.addTo(layers.facilities);
   }
 }
@@ -70,9 +74,24 @@ function drawHazards(rows) {
   }
 }
 
-// A route line per committed crew buries the map in long crossing dashes, so only the card under the pointer (or
-// pinned by a click) draws its crews' routes.
+// A route line per crew buries the map in long crossing dashes, so only the card under the pointer (or pinned by a
+// click on the card or its marker) draws lines. Most cards are still awaiting a decision and have no assigned crew, so
+// the facility is always ringed and each crew on offer gets a line of its own style; a card must never look inert.
 const focus = { hover: null, pinned: null };
+let focusRing = null, ringFor = null;
+const offeredAt = new Map(); // facility_id -> crew_ids with an open offer there, rebuilt with the cards
+function setPinned(fid) {
+  focus.pinned = fid;
+  for (const c of document.querySelectorAll("#dispatches .card[data-facility]")) c.classList.toggle("pinned", c.dataset.facility === fid);
+}
+// A facility without a card keeps its tooltip and nothing else. The card is found in the DOM, not in the data, so
+// "has a card" means what the operator can see.
+function pinFacility(fid) {
+  const card = [...document.querySelectorAll("#dispatches .card[data-facility]")].find((c) => c.dataset.facility === fid);
+  if (!card) return;
+  setPinned(fid);
+  card.scrollIntoView({ block: "nearest" });
+}
 const crewMarkers = new Map(); // crew_id -> {marker, route, target, fid, p, v, at}
 function drawCrews(rows) {
   const seen = new Set();
@@ -98,13 +117,20 @@ function drawCrews(rows) {
     entry.marker.bindTooltip(`${CREW_TYPES[c.type] || c.type} ${c.crew_id}: ${words(c.status)}${target ? " to " + target.name : ""}`);
   }
   for (const [id, e] of crewMarkers) if (!seen.has(id)) {
-    layers.crews.removeLayer(e.marker); if (e.route) layers.crews.removeLayer(e.route); crewMarkers.delete(id);
+    layers.crews.removeLayer(e.marker); if (e.route) layers.crews.removeLayer(e.route); if (e.offer) layers.crews.removeLayer(e.offer); crewMarkers.delete(id);
   }
 }
 // Slide each crew along its last telemetry velocity between polls, capped so a stalled feed does not fly off.
 function animate() {
   const now = performance.now();
-  for (const e of crewMarkers.values()) {
+  const fid = focus.hover || focus.pinned;
+  if (fid !== ringFor) {
+    if (focusRing) layers.focus.removeLayer(focusRing);
+    const f = fid && lookup.facilities.get(fid);
+    focusRing = f ? L.circleMarker([f.lat, f.lon], { radius: 16, color: "#1565c0", weight: 3, fill: false, interactive: false }).addTo(layers.focus) : null;
+    ringFor = fid;
+  }
+  for (const [id, e] of crewMarkers) {
     const s = Math.min((now - e.at) / 1000, EXTRAPOLATE_MAX_S);
     const at = [e.p[0] + e.v[0] * s, e.p[1] + e.v[1] * s];
     e.marker.setLatLng(at);
@@ -112,6 +138,12 @@ function animate() {
     if (want && !e.route) e.route = L.polyline([], { color: "#1565c0", weight: 2, dashArray: "4 6", interactive: false }).addTo(layers.crews);
     if (!want && e.route) { layers.crews.removeLayer(e.route); e.route = null; }
     if (e.route) e.route.setLatLngs([at, e.target]);
+    // Orange and finer than the blue route of an assigned crew: an offer is not a commitment. Skipped when this crew's
+    // assigned route already runs to the same facility.
+    const offerTo = fid && !want && offeredAt.get(fid)?.includes(id) && lookup.facilities.get(fid);
+    if (offerTo && !e.offer) e.offer = L.polyline([], { color: "#ef6c00", weight: 2, dashArray: "2 8", interactive: false }).addTo(layers.crews);
+    if (!offerTo && e.offer) { layers.crews.removeLayer(e.offer); e.offer = null; }
+    if (e.offer) e.offer.setLatLngs([at, [offerTo.lat, offerTo.lon]]);
   }
   requestAnimationFrame(animate);
 }
@@ -247,13 +279,19 @@ function drawDispatches(rows) {
     ctx.offered.get(d.crew_id).push(d.facility_id);
   }
   for (const [id, action] of decided) if (action === "ACCEPT" && byId.has(id)) ctx.taken.set(byId.get(id).crew_id, byId.get(id).facility_id);
+  offeredAt.clear();
+  for (const g of groups) for (const d of g.rows) if (d.status === "OFFERED" && !crewWorking(d)) {
+    if (!offeredAt.has(d.facility_id)) offeredAt.set(d.facility_id, []);
+    offeredAt.get(d.facility_id).push(d.crew_id);
+  }
   fillPanel($("dispatches"), groups.map((g) => {
     const f = lookup.facilities.get(g.facility_id);
     const c = el("div", null, "card" + (g.open ? "" : " superseded") + (focus.pinned === g.facility_id ? " pinned" : ""));
     c.id = "card-" + g.key;
+    c.dataset.facility = g.facility_id;
     c.onmouseenter = () => { focus.hover = g.facility_id; };
     c.onmouseleave = () => { focus.hover = null; };
-    c.onclick = (e) => { if (e.target.tagName !== "BUTTON") { focus.pinned = focus.pinned === g.facility_id ? null : g.facility_id; c.classList.toggle("pinned"); } };
+    c.onclick = (e) => { if (e.target.tagName !== "BUTTON") { setPinned(focus.pinned === g.facility_id ? null : g.facility_id); } };
     // The reply carries one reason for both options, so it is shown once, from the best live option.
     const lead = g.rows.find((d) => d.status !== "SUPERSEDED") || g.rows[0];
     const head = el("div", null, "card-head");  // chip first so it can never wrap alone under a long name
@@ -303,7 +341,7 @@ legend.onAdd = () => {
   d.innerHTML = "<summary>Legend</summary>" +
     '<div><i class="dot ok"></i>Normal <i class="dot watch"></i>Elevated <i class="dot high"></i>High risk</div>' +
     '<div><i class="sw solid"></i>Real hazard <i class="sw drill"></i>Simulated hazard (DRILL)</div>' +
-    '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Crew route (hover or click a card)</div>' +
+    '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Route of an assigned crew <i class="offer-sw"></i>Crew on offer (hover or click a card)</div>' +
     '<div><i class="ring-sw"></i>Shelter (bigger ring = more space, grey = full)</div>';
   L.DomEvent.disableClickPropagation(d);
   return d;

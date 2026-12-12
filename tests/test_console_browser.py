@@ -263,3 +263,96 @@ def test_a_crew_offered_on_two_cards_is_flagged_and_taken_after_an_accept(open_c
     assert "crew taken" in page.locator("[id='dispatch-F-2>Q1-O1']").inner_text()
     assert page.locator("[id='card-F-2>Q1']").get_by_role("button", name="Accept recommended").is_disabled()
     assert problems == []
+
+
+def _facility_ids(directory, n):
+    rows = [json.loads(line) for line in (directory / "facilities.jsonl").read_text(encoding="utf-8").splitlines()]
+    return sorted(r["key"] for r in rows)[:n]
+
+
+def _lines(page):
+    """Which crews have a line to the focused facility, by kind, and where the offer lines end."""
+    return page.evaluate(
+        """() => ({
+            ring: !!focusRing,
+            offers: [...crewMarkers].filter(([, e]) => e.offer).map(([id]) => id).sort(),
+            routes: [...crewMarkers].filter(([, e]) => e.route).map(([id]) => id).sort(),
+            offerEnds: [...crewMarkers.values()].filter(e => e.offer).map(e => e.offer.getLatLngs()[1]),
+        })"""
+    )
+
+
+def test_hovering_or_pinning_a_card_without_an_assigned_crew_still_shows_something(open_console):
+    page, problems = open_console("offer-lines", [_dispatch("F-009", 1), _dispatch("F-009", 2)])
+    facility = page.evaluate("(({lat, lon}) => [lat, lon])(lookup.facilities.get('F-009'))")
+    card = page.locator("[id='card-F-009>Q1']")
+    assert _lines(page)["ring"] is False and _lines(page)["offers"] == []  # nothing until the pointer is on a card
+    card.hover()
+    page.wait_for_function("focusRing && [...crewMarkers.values()].some(e => e.offer)")
+    shown = _lines(page)
+    assert shown["offers"] == ["C-01", "C-02"] and shown["routes"] == []  # recommended and alternate, none assigned
+    for end in shown["offerEnds"]:
+        assert max(abs(end["lat"] - facility[0]), abs(end["lng"] - facility[1])) < 1e-9
+    page.mouse.move(5, 5)  # off the card: the map goes quiet again
+    page.wait_for_function("!focusRing && ![...crewMarkers.values()].some(e => e.offer)")
+    card.click()  # pinning keeps it without the pointer
+    page.mouse.move(5, 5)
+    page.evaluate("poll()")  # the redraw rebuilds the cards
+    page.wait_for_function("focusRing && [...crewMarkers.values()].some(e => e.offer)")
+    assert _lines(page)["offers"] == ["C-01", "C-02"]
+    assert "pinned" in card.get_attribute("class")
+    assert problems == []
+
+
+def test_an_assigned_crew_keeps_its_route_and_is_not_also_drawn_as_an_offer(open_console):
+    working = {"type": "UTILITY", "status": "EN_ROUTE", "lat": 47.2, "lon": -122.4, "assigned_facility_id": "F-009"}
+    page, problems = open_console("assigned-route", [_dispatch("F-009", 1), _dispatch("F-009", 2)], [("C-01", working)])
+    page.locator("[id='card-F-009>Q1']").hover()
+    page.wait_for_function("[...crewMarkers.values()].some(e => e.route)")
+    shown = _lines(page)
+    assert shown["routes"] == ["C-01"] and shown["offers"] == ["C-02"] and shown["ring"] is True
+    assert problems == []
+
+
+def test_clicking_a_facility_marker_pins_and_scrolls_to_its_card(open_console, drill_dir):
+    ids = _facility_ids(drill_dir, 30)
+    page, problems = open_console("marker-click", [_dispatch(f, 1) for f in ids])
+    target = page.evaluate("[...document.querySelectorAll('#dispatches .card')].at(-1).dataset.facility")
+    inside = """c => {
+        const a = document.querySelector('aside').getBoundingClientRect(), r = c.getBoundingClientRect();
+        return r.top >= a.top && r.bottom <= a.bottom;
+    }"""
+    card = page.locator(f"#dispatches .card[data-facility='{target}']")
+    assert card.evaluate(inside) is False  # the last card of a long list starts off-screen
+
+    def click_marker(facility_id):
+        # The marker's own pixel centre: setView's centre is not exactly where the browser lays the marker out.
+        x, y = page.evaluate(
+            """id => {
+                const f = lookup.facilities.get(id);
+                map.setView([f.lat, f.lon], 15, { animate: false });
+                const at = l => l.getLatLng().lat === f.lat && l.getLatLng().lng === f.lon;
+                const mk = layers.facilities.getLayers().find(at);
+                const r = mk._path.getBoundingClientRect();
+                return [r.x + r.width / 2, r.y + r.height / 2];
+            }""",
+            facility_id,
+        )
+        page.mouse.click(x, y)
+
+    click_marker(target)
+    page.wait_for_function("t => focus.pinned === t", arg=target)
+    assert "pinned" in card.get_attribute("class") and card.evaluate(inside) is True
+    page.evaluate("poll()")  # pin state survives the redraw
+    page.wait_for_function(
+        """t => focus.pinned === t &&
+            document.querySelector(`#dispatches .card[data-facility='${t}']`).classList.contains('pinned')""",
+        arg=target,
+    )
+    assert page.locator("#dispatches .card.pinned").count() == 1
+    # A facility with no card leaves the pin alone: only its tooltip shows.
+    with_card = set(ids)
+    bare = next(f for f in _facility_ids(drill_dir, 200) if f not in with_card)
+    click_marker(bare)
+    assert page.evaluate("focus.pinned") == target
+    assert problems == []
