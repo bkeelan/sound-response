@@ -5,9 +5,7 @@
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** Fictional operator, facilities, crews and shelters; only the USGS and NWS feeds are real. Nothing leaves the demo; not for real emergency decisions.
 
-<a href="docs/images/drill.gif"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-poster-dark.png"><img src="docs/images/drill-poster.png" alt="Dispatch console during the DRILL with 27 High-risk facilities, 10 of 20 crews assigned and dispatch cards listing a recommended and an alternate crew."></picture></a>
-
-[Watch the 14-second drill (animated GIF)](docs/images/drill.gif) · [dark theme version](docs/images/drill-dark.gif)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animated drill in the dispatch console, about 14 seconds: a simulated earthquake turns facilities High, the agent's dispatch cards appear, crews head out, shelter S-02 fills and the affected cards are re-planned, all labelled DRILL."></picture>
 
 **The problem.** After a major earthquake, the duty officer and dispatchers at a regional emergency operations center (EOC) have to decide which damaged facilities get a crew first and where displaced people should go, while the facts keep changing: a second quake, a shelter filling up, a crew already committed elsewhere.
 
@@ -57,7 +55,10 @@ The feed poller, the drill and the console run locally. Everything else is Kafka
 ### The agent, in Flink SQL
 
 ```sql
--- trimmed; full text in sql/41, sql/42 and sql/44
+-- trimmed; full text in sql/40, sql/41, sql/42 and sql/44
+CREATE MODEL IF NOT EXISTS dispatch_model ...
+WITH ('provider' = 'confluent', 'confluent.model' = 'anthropic.claude-sonnet-4-6', ...);
+
 CREATE TOOL IF NOT EXISTS rtce_context
 USING CONNECTION `rtce-connection`
 WITH ('type' = 'mcp', 'allowed_tools' = 'getMetadata,queryData', ...);
@@ -72,7 +73,7 @@ INSERT INTO dispatches ...
   LATERAL TABLE(AI_RUN_AGENT('dispatch_agent', CONCAT('facility_id=', f.facility_id, ...)))
 ```
 
-Full statements: [sql/41 RTCE tool](terraform/sound-response/sql/41-tool-rtce.sql), [sql/42 dispatch agent](terraform/sound-response/sql/42-agent-dispatch.sql), [sql/44 agent call and reply parsing](terraform/sound-response/sql/44-insert-dispatches.sql).
+Full statements: [sql/40 model](terraform/sound-response/sql/40-model-dispatch.sql), [sql/41 RTCE tool](terraform/sound-response/sql/41-tool-rtce.sql), [sql/42 dispatch agent](terraform/sound-response/sql/42-agent-dispatch.sql), [sql/44 agent call and reply parsing](terraform/sound-response/sql/44-insert-dispatches.sql). The re-plan ([sql/47](terraform/sound-response/sql/47-insert-replanned-dispatches.sql)) calls the same agent with the full shelter named in the task.
 
 ## What happens in a drill
 
@@ -81,9 +82,9 @@ The scripted drill (seed 42, real time) seeds 120 fictional facilities, 20 crews
 | Drill time | What happens |
 | --- | --- |
 | T+3:00 | A simulated M6.1 earthquake 12 km southwest of Tacoma. Within 3 to 6 seconds Flink marks **23 facilities High** risk. |
-| about T+6 to T+9 | A dispatch card appears for each High facility: two crew options with ETAs, a shelter, and the agent's reason. The agent's reply line starts with `DRILL:` (sql/44 drops a drill reply without it), and every card is labelled DRILL. |
+| about T+6 to T+9 | The agent writes a dispatch card for each High facility, and the console shows it at the next once-a-minute Lightning commit: two crew options with ETAs, a shelter, and the agent's reason. The agent's reply line starts with `DRILL:` (sql/44 drops a drill reply without it), and every card is labelled DRILL. |
 | T+10:00 | An M5.4 aftershock 8 km northeast of Olympia. **4 more facilities turn High (27 in all)**, and about three minutes later the agent writes cards for the 5 facilities whose risk now comes from the aftershock (the 4 new ones and a clinic that was already High). |
-| T+15:30 | Shelter S-02 runs out of space. Flink flags every open card that sends people there; the agent re-plans **4 facilities** to other shelters, and their 8 old crew options are struck through as Withdrawn (status SUPERSEDED in the data). |
+| T+15:30 | Shelter S-02 runs out of space. Flink flags every open card that sends people there; about a minute later the agent has re-planned **4 facilities** to other shelters, and their 8 old crew options are struck through as Withdrawn (status SUPERSEDED in the data). |
 | T+40:00 | Both quakes expire and every facility returns to Normal. |
 
 SQL for each step: [sql/31 facility exposure](terraform/sound-response/sql/31-facility-exposure.sql), [sql/32 facility state](terraform/sound-response/sql/32-facility-state.sql), [sql/33 zone impact](terraform/sound-response/sql/33-zone-impact.sql), [sql/43 dispatch requests](terraform/sound-response/sql/43-insert-dispatch-requests.sql), [sql/44 dispatches](terraform/sound-response/sql/44-insert-dispatches.sql), [sql/45 stale dispatches](terraform/sound-response/sql/45-insert-stale-dispatches.sql), [sql/46 re-plan requests](terraform/sound-response/sql/46-insert-replan-requests.sql), [sql/47 re-planned dispatches](terraform/sound-response/sql/47-insert-replanned-dispatches.sql).
@@ -93,21 +94,21 @@ SQL for each step: [sql/31 facility exposure](terraform/sound-response/sql/31-fa
 | A dispatch card | After the shelter fills |
 | --- | --- |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/card-closeup-dark.png"><img src="docs/images/card-closeup.png" alt="Pinned dispatch card for Orchard Ridge Clinic, labelled DRILL and Critical priority, with the agent's reason, a recommended and an alternate medical crew with minutes away and shelter, and Accept or Reject buttons."></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/replan-dark.png"><img src="docs/images/replan.png" alt="Re-planned dispatch card for Plover Flats Clinic whose new recommended crew C-03 is en route, with two struck-through Withdrawn options that say &quot;Replaced by crew C-03 (re-plan)&quot; and &quot;Replaced by crew C-04 (re-plan)&quot;."></picture> |
-| Two crew options, a shelter and the agent's reason. | After shelter S-02 filled, the agent excluded it: the old options show as Withdrawn and the new ones send people to another shelter. |
+| Two crew options, a shelter and the agent's reason. | After shelter S-02 filled, the re-plan request named it as full and the agent chose another shelter: the old options show as Withdrawn and the new ones send people to another shelter. |
 
 ## Measured results
 
-Measured on Confluent Cloud in a full drill at real time (seed 42, 2026-12-11), from the timestamps the pipeline writes into its tables (for example `impacted_at` and `recommended_at` on each card, and the shelter's `as_of`). These are drill measurements, not a comparison with any real operations center.
+Measured on Confluent Cloud in a full drill at real time (seed 42, 2026-12-11), from the timestamps the pipeline writes into its tables (`flagged_at`, when a facility turned High, and `recommended_at`, when its card was written, on each dispatch row; `as_of` on each shelter). These are drill measurements, not a comparison with any real operations center.
 
-| What | Result |
+| Step | Measured |
 | --- | --- |
-| Quake to facility marked High | 3 to 6 s |
-| Facility High to dispatch card written, first quake | 174 s min, 254 s average, 335 s max (23 facilities, 46 crew options) |
-| Facility High to dispatch card written, aftershock | 176 s min, 190 s average, 206 s max (5 facilities, 10 crew options) |
-| Dispatch cards written | 28 facility–quake pairs on 27 facilities, 2 crew options each (56 offered), all labelled DRILL |
-| Shelter full to replacement card | 48 to 67 s, for 4 facilities (8 crew options superseded) |
+| Quake → facility marked High | 3 to 6 seconds |
+| Facility High → dispatch card written, first quake (23 facilities) | 2 min 54 s to 5 min 35 s, average 4 min 14 s |
+| Facility High → dispatch card written, aftershock (5 facilities) | 2 min 56 s to 3 min 26 s, average 3 min 10 s |
+| Dispatch cards written | 28 cards for 27 facilities (one facility had a card for each quake), 2 crew options each, all labelled DRILL |
+| Shelter full → replacement card | 48 to 67 seconds, for 4 facilities (their 8 old crew options shown as Withdrawn) |
 | Pipeline health after the drill (`uv run status`) | 8 statements running, 22 completed, 0 failed; 9 of 9 Lightning Tables active |
-| Cloud cost of the session (about 1.5 h with one drill) | about $12 of Confluent Cloud credit |
+| Cloud cost of the session (about 1.5 hours, one drill) | about $12 of Confluent Cloud credit |
 
 The console reads through Lightning Tables, which take Flink's output at a once-a-minute commit, so a card can reach the map up to a minute after it is written.
 

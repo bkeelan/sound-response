@@ -98,7 +98,7 @@ Stored risk values are OK, WATCH and HIGH; the console shows them as Normal, Ele
 
 These are facility risk counts from `facility_state` and the zone rows from `zone_impact`, for the default seed (42). The T+3, T+10 and T+40 risk counts were observed in the 2026-12-11 cloud drill and matched an offline computation exactly; the 0:00 to 3:00 and 15:30 rows are computed offline. Allow a minute or two after each beat for Flink's commit and Lightning to catch up.
 
-The dispatch and re-plan rows are from the same cloud drill: a card was written 174 to 335 s after its facility turned HIGH for the first quake (176 to 206 s for the second), and the re-planned cards 48 to 67 s after S-02 filled. The console shows a card up to a minute later, at Lightning's next commit.
+The dispatch and re-plan rows are from the same cloud drill: a card was written 2 min 54 s to 5 min 35 s after its facility turned HIGH for the first quake (2 min 56 s to 3 min 26 s for the second), and the re-planned cards 48 to 67 s after S-02 filled. The console shows a card up to a minute later, at Lightning's next commit.
 
 Which facilities a re-plan touches depends on which shelters the agent chose, so the 4 is what that run saw, not a fixed count.
 
