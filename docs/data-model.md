@@ -11,15 +11,15 @@ Real and simulated events share topics and the pipeline. Two columns make that s
 - `source STRING` — `USGS`, `NWS`, `WSDOT`, or `SIMULATED`.
 - `is_drill BOOLEAN` — `true` iff `source = 'SIMULATED'`.
 
-Every derived table (`facility_exposure`, `facility_state`, `zone_impact`, the changelog staging tables, `dispatches`, `sitreps`) carries both. Agent task strings carry `drill=true|false`; agent replies and sitrep text begin with `DRILL:` when true. A test fails any `CREATE` in `sql/` that lacks either column.
+Every derived table below carries both, aggregates included (`zone_impact.source` is `SIMULATED`, `REAL`, `MIXED` or `NONE`). Agent tasks carry `is_drill`, and agent replies begin with `DRILL:` when it is true. `tests/test_sql_contract.py` fails any table in the Derived tables list whose `CREATE` lacks either column.
 
 ## Source topics
 
 | topic | mode | key | columns |
 |---|---|---|---|
 | `hazard_raw` | append | `event_id` | `payload STRING` (one GeoJSON feature, verbatim), `source`, `fetched_at` |
-| `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes; NULL when there are none), `headline STRING`, `expires_at` |
-| `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (NWS public-forecast-zone UGC, e.g. `WAZ315` Seattle; verified list in `data/facilities.csv`), `county`, `criticality INT` (1 highest – 3), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
+| `hazard_events` | append | `event_id` | `occurred_at`, `kind` (`QUAKE`, `WEATHER_ALERT`, `ROAD`), `source`, `is_drill`, `lat DOUBLE`, `lon DOUBLE`, `magnitude DOUBLE` (quake), `depth_km DOUBLE`, `severity STRING` (NWS severity or derived), `nws_zones ARRAY<STRING>` (UGC codes, the NWS zone identifiers; NULL when there are none), `headline STRING`, `expires_at` |
+| `facilities` | upsert | `facility_id` | `name`, `type` (`SUBSTATION`, `PUMP_STATION`, `DEPOT`, `CLINIC`, `SCHOOL`, `BRIDGE`, `SHELTER`), `lat`, `lon`, `nws_zone` (NWS public-forecast-zone UGC, e.g. `WAZ315` Seattle; verified list in `data/facilities.csv`), `county`, `criticality INT` (1 highest – 3; the console shows 1, 2, 3 as priority Critical, Important, Standard, `PRIORITY_WORDS` in `scripts/static/app.js`), `occupancy INT`, `is_fictional BOOLEAN` (always true), `as_of` |
 | `crews` | upsert | `crew_id` | `type` (`STRUCTURAL`, `UTILITY`, `MEDICAL`), `status` (`AVAILABLE`, `EN_ROUTE`, `ON_SITE`), `lat`, `lon`, `home_base`, `assigned_facility_id` (nullable), `as_of` |
 | `crew_telemetry` | append | `crew_id` | `ts`, `lat`, `lon`, `speed_kph`, `heading` — every 5 s while `EN_ROUTE` |
 | `shelter_inventory` | upsert (versioned) | `shelter_id` | `name`, `lat`, `lon`, `capacity INT`, `available_spaces INT`, `as_of` — a new version every 15 s; readers take the latest `as_of` per shelter |
@@ -35,16 +35,33 @@ Expiry is event-driven, not clock-driven, because Flink evaluates `CURRENT_TIMES
 | table | mode | key | columns |
 |---|---|---|---|
 | `facility_exposure` | upsert | `facility_id || '>' || event_id` | `facility_id`, `event_id`, `kind`, `source`, `is_drill`, `distance_km`, `exposure` (`NONE`, `LOW`, `HIGH`), `exposed_at`, `expires_at` |
-| `bridge_anomalies` | append | `facility_id` | `ts`, `accel_g`, `is_anomaly BOOLEAN`, `score DOUBLE` (from `ML_DETECT_ANOMALIES`) |
-| `facility_state` | upsert | `facility_id` | `name`, `type`, `lat`, `lon`, `nws_zone`, `criticality`, `occupancy`, `risk` (`OK`, `WATCH`, `HIGH`), `top_event_id`, `top_kind`, `source`, `is_drill`, `since` |
-| `zone_impact` | upsert | `nws_zone` | `facilities_high`, `facilities_watch`, `people_exposed`, `crews_available`, `shelter_spaces`, `drill_facilities_high`, `real_facilities_high`, `updated_at` |
-| `facility_state_changes` | append | `facility_id` | `facility_id`, `risk`, `top_event_id`, `is_drill`, `source` — `TO_CHANGELOG` of `facility_state` |
-| `impacted_facilities` | append | `facility_id || '>' || top_event_id` | first `HIGH` per facility per event, `impacted_at` |
-| `dispatches` | upsert | `dispatch_id` (= `facility_id || '>' || event_id || '-O' || n`) | `facility_id`, `event_id`, `option_n INT`, `crew_id`, `eta_min INT`, `shelter_id` (nullable), `reason STRING`, `status` (`OFFERED`, `ACCEPTED`, `SUPERSEDED`), `is_drill`, `source`, `flagged_at` (facility turned `HIGH`), `recommended_at` (this version written: agent reply processed, or superseded by a re-plan), `superseded_by` (nullable). A re-plan's options are keyed `facility_id || '>' || event_id || '#R1-O' || n` |
+| `facility_state` | upsert | `facility_id` | `name`, `type`, `lat`, `lon`, `nws_zone`, `criticality`, `occupancy`, `risk` (`OK`, `WATCH`, `HIGH`; the console shows Normal, Elevated, High), `top_event_id`, `top_kind`, `source`, `is_drill`, `since`, `updated_at` — a row with no active exposure has `source = 'NONE'`, `is_drill = false` |
+| `zone_impact` | upsert | `nws_zone` | `facilities_high`, `facilities_watch`, `people_exposed`, `crews_available`, `shelter_spaces`, `drill_facilities_high`, `real_facilities_high`, `source` (SIMULATED, REAL, MIXED or NONE), `is_drill` (true only when every active exposure in the zone is simulated), `updated_at` |
+| `impacted_facilities` | upsert | `facility_id || '>' || event_id` | first `HIGH` per facility per top event: `facility_id`, `event_id`, `name`, `type`, `lat`, `lon`, `criticality`, `occupancy`, `source`, `is_drill`, `impacted_at` (the `facility_state.updated_at` that first showed `HIGH`) |
+| `dispatch_candidates` | upsert | `facility_id || '>' || event_id` | the impacted facility's columns plus `candidates` (up to five ranked crews as text) and `candidate_count`, from `facility_crew_ranking` |
+| `dispatch_requests` | append | `facility_id || '>' || event_id` | first version of each `dispatch_candidates` row, so each facility and event goes to the agent once |
+| `dispatches` | upsert | `dispatch_id` (= `facility_id || '>' || event_id || '-O' || n`) | `facility_id`, `event_id`, `option_n INT`, `crew_id`, `eta_min INT`, `shelter_id` (nullable), `reason STRING`, `status` (`OFFERED`, `SUPERSEDED`; `ACCEPTED` is reserved for an operator decision, which no statement writes yet), `is_drill`, `source`, `flagged_at` (facility turned `HIGH`), `recommended_at` (this version written: agent reply processed, or superseded by a re-plan), `superseded_by` (nullable). A re-plan's options are keyed `facility_id || '>' || event_id || '#R1-O' || n` |
 | `stale_dispatches` | upsert | `facility_id || '>' || event_id` (the card) | an `OFFERED` option 1 whose shelter has `available_spaces = 0`: `full_shelter_id`, `stale_reason STRING` (`Shelter S-02 is full`), `detected_at` (shelter `as_of`), `source`, `is_drill`, the facility, its current crew ranking and the old options' columns |
-| `sitreps` | upsert | `nws_zone` | `text STRING`, `facilities_high`, `dispatches_open`, `is_drill`, `written_at` |
+| `replan_requests` | append | `<card>#R1` | first version of each `stale_dispatches` row, with `stale_key` pointing back to the card |
 
-Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.55)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.9 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1, or a bridge anomaly during any active exposure; `WATCH` for other `LOW` exposure or an aftershock-swarm zone; else `OK`.
+## Supporting tables
+
+These carry no `source` or `is_drill` because they are not events: the ranking is geometry plus crew status, and the drill flag arrives with the impacted facility in `dispatch_candidates`.
+
+| table | mode | key | columns |
+|---|---|---|---|
+| `facility_crew_ranking` | upsert | `facility_id` | `candidates` (the five nearest suitable `AVAILABLE` crews, nearest first, each with distance and ETA at 50 km/h), `candidate_count` |
+| `dispatch_agent_log` | append | none | the `AI_RUN_AGENT` system log of `dispatch_agent`: one row per iteration with the tool calls and the model's finish reason; its columns are fixed by Confluent |
+
+Crews and shelters have no zone of their own: a crew's `home_base` is its depot's facility name and a shelter's `name` equals its SHELTER facility's name, and `zone_impact` joins on those names. Facility names are unique per type (tested in `tests/test_facilities.py`), so the join is exact.
+
+Readers keep the newest row per key (`NEWEST_FIRST` in `scripts/setup_rtce.py`): `/query/v1` returns only the latest row per key, but the `/query/v1alpha1` fallback can return every version.
+
+## Exposure and risk
+
+Exposure rule (illustrative, not ShakeMap): a quake exposes a facility when `distance_km < 10 ^ (0.5 * magnitude - 1.55)` (M6.1 → ~32 km, M5.4 → ~14 km, M3.0 → ~0.9 km); `HIGH` inside half that radius, `LOW` otherwise. A weather alert exposes every facility whose `nws_zone` is in `nws_zones`, `HIGH` when severity is `Extreme` or `Severe`. Risk: `HIGH` if any `HIGH` exposure, or `LOW` exposure on criticality 1; `WATCH` for other `LOW` exposure; else `OK`. The haversine uses an Earth radius of 6371.0088 km in both `scripts/exposure.py` and the SQL. Bridge sensor readings (`structure_telemetry`) are recorded but do not change risk.
+
+Limit: a revised quake that shrinks its radius does not retract earlier exposure pairs; only an `EXPIRED` row clears them.
 
 ## Drill clock
 
@@ -62,18 +79,10 @@ T0 = `uv run drill --drill` start. Seeded; every beat is a test fixture.
 
 ## Agents
 
-- `dispatch_agent`: per `impacted_facilities` row; tools: RTCE `queryData`; task carries `facility_query`, `crews_query`, `shelters_query`, `nearby_query` (pre-filtered Lightning SQL, ≤ 60 rows each) and `drill=`. Reply: `O1_CREW=;O1_ETA_MIN=;O1_SHELTER=;O2_CREW=;O2_ETA_MIN=;O2_SHELTER=;WHY=` prefixed `DRILL:` when drilling.
-- Re-plan: same agent and reply format, once per stale card (first version of each `stale_dispatches` row, queued in the append table `replan_requests`, key `<card>#R1`), task prefixed with `stale_reason` and the full shelter to avoid, with the facility's current crew ranking. One statement (sql/47) writes the new options `OFFERED` under `<card>#R1-O<n>` and rewrites the old options `SUPERSEDED` with `superseded_by` set to the replacing key. Re-planned cards are not re-planned again.
-- `sitrep_agent`: per `nws_zone` when `zone_impact` or `dispatches` change (debounced 2 min); reply is one paragraph prefixed `DRILL:` when drilling.
+- `dispatch_agent` ([sql/42](../terraform/sound-response/sql/42-agent-dispatch.sql), called from [sql/44](../terraform/sound-response/sql/44-insert-dispatches.sql)): once per `dispatch_requests` row. The task carries the facility, `is_drill` and up to five ranked crews; the agent's one tool is `rtce_context` ([sql/41](../terraform/sound-response/sql/41-tool-rtce.sql)), which reaches Lightning Tables through the Real-Time Context Engine (RTCE) over the Model Context Protocol (MCP); the agent uses its `queryData` call to read live `shelter_inventory`. Reply, one line, prefixed `DRILL: ` when drilling: `O1_CREW=;O1_ETA_MIN=;O1_SHELTER=;O2_CREW=;O2_ETA_MIN=;O2_SHELTER=;WHY=`. The parser contract is `tests/test_dispatch_parse.py`.
+- Re-plan ([sql/45](../terraform/sound-response/sql/45-insert-stale-dispatches.sql) to [sql/47](../terraform/sound-response/sql/47-insert-replanned-dispatches.sql)): the same agent and reply format, once per stale card, with the task prefixed by `stale_reason` and the full shelter to avoid, and the facility's current crew ranking. One statement (sql/47) writes the new options `OFFERED` under `<card>#R1-O<n>` and rewrites the old options `SUPERSEDED` with `superseded_by` set to the replacing key. Re-planned cards are not re-planned again, so the loop cannot cycle. Only option 1's shelter is checked; the agent is told to use one shelter for both options.
 
-## Amendments from the first SQL pass (2026-12-10)
-
-- `facility_state` and `zone_impact` carry `updated_at`; `/query/v1` returns only the latest row per key, but the `/query/v1alpha1` fallback may return every version, so readers dedupe on it (both are in `setup_rtce.NEWEST_FIRST`).
-- `zone_impact` carries `source` (`SIMULATED`, `REAL`, `MIXED`, `NONE`) and `is_drill` (true only when every active exposure in the zone is simulated), so the DRILL invariant holds on aggregates too.
-- A `facility_state` row with no active exposure has `source = 'NONE'`, `is_drill = false`.
-- Crews and shelters have no zone of their own: a crew's `home_base` is its depot's facility name and a shelter's `name` equals its SHELTER facility's name, and `zone_impact` joins on those names. Facility names are unique per type (tested in `tests/test_facilities.py`), so the join is exact; if that ever changes, switch both to facility ids.
-- Earth radius in the haversine is 6371.0088 km in both `scripts/exposure.py` and the SQL.
-- A revised quake that shrinks its radius does not retract earlier exposure pairs; only an `EXPIRED` row clears them. Acceptable for the drill, documented as a limit.
+Operator decisions from the console go to `decisions`; crews in a drill are moved by `uv run drill --auto-accept`, which follows each facility's newest card.
 
 ## Naming note
 
