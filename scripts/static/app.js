@@ -2,6 +2,10 @@
 // Polls the console backend every 5 s (its cache absorbs the rate) and redraws the map and panels.
 const POLL_MS = 5000, EXTRAPOLATE_MAX_S = 6;
 const COLORS = { OK: "#2e8b57", WATCH: "#d9a400", HIGH: "#c62828" };
+// Display words only; the data keeps OK/WATCH/HIGH and criticality 1-3. "Watch" means "hazard possible" in NWS
+// alerts, and NIMS numbers EOC activation levels 1-3 with 1 the highest, so neither raw value is shown.
+const RISK_WORDS = { OK: "Normal", WATCH: "Elevated", HIGH: "High" };
+const PRIORITY_WORDS = { 1: "Critical", 2: "Important", 3: "Standard" };
 const FACILITY_TYPES = { SUBSTATION: "Substation", PUMP_STATION: "Pump station", DEPOT: "Depot", CLINIC: "Clinic",
   SCHOOL: "School", BRIDGE: "Bridge", SHELTER: "Shelter site" };
 const CREW_TYPES = { STRUCTURAL: "Structural crew", UTILITY: "Utility crew", MEDICAL: "Medical crew" };
@@ -42,7 +46,7 @@ function drawFacilities(rows) {
   for (const f of rows) {
     const m = L.circleMarker([f.lat, f.lon], { radius: f.risk === "HIGH" ? 9 : 6, color: "#fff", weight: 1,
       fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9 });
-    m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
+    m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
     m.addTo(layers.facilities);
   }
 }
@@ -131,7 +135,7 @@ function drawZones(rows) {
   fillPanel($("zones"), busy.map((z) => {
     const t = el("div", null, "zone-row");
     t.append(el("b", zoneLabel(z.nws_zone)),
-      ` ${z.facilities_high ?? 0} high, ${z.facilities_watch ?? 0} watch, ${(z.people_exposed ?? 0).toLocaleString("en-US")} people exposed, ` +
+      ` ${z.facilities_high ?? 0} high, ${z.facilities_watch ?? 0} elevated, ${(z.people_exposed ?? 0).toLocaleString("en-US")} people in affected area, ` +
       `${z.crews_available ?? 0} crews free, ${z.shelter_spaces ?? 0} shelter spaces`, ...drillTag(z));
     return t;
   }), "No zone has facilities at risk.");
@@ -175,7 +179,7 @@ async function decide(d, action) {
   if (r.ok) { decided.set(d.dispatch_id, action); drawDispatches(lastDispatches); }
   else $("status").textContent = "Decision failed: " + r.status;
 }
-const optionLabel = (n) => n === 1 ? "Option 1" : n === 2 ? "Backup" : "Option " + n;
+const optionLabel = (n) => n === 1 ? "Recommended crew" : n === 2 ? "Alternate crew" : "Option " + n;
 const chip = (text, cls) => el("span", text, "chip " + cls);
 // ctx: crew_id -> open cards offering it; taken: crews accepted on some card in this browser.
 function optionRow(d, shown, ctx) {
@@ -225,7 +229,7 @@ function decisionLine(g, ctx) {
   const act = (d, action, text, disabled) => { const b = el("button", text); b.disabled = !!disabled; b.onclick = () => decide(d, action); btns.append(b); };
   for (const d of offered) {
     const t = ctx.taken.get(d.crew_id);
-    act(d, "ACCEPT", d.option_n === 1 ? "Accept 1" : d.option_n === 2 ? "Accept backup" : "Accept " + d.option_n, t && t !== d.facility_id);
+    act(d, "ACCEPT", d.option_n === 1 ? "Accept recommended" : d.option_n === 2 ? "Accept alternate" : "Accept " + d.option_n, t && t !== d.facility_id);
   }
   act(offered[0], "REJECT", "Reject");
   box.append(btns);
@@ -254,7 +258,7 @@ function drawDispatches(rows) {
     const lead = g.rows.find((d) => d.status !== "SUPERSEDED") || g.rows[0];
     const head = el("div", null, "card-head");  // chip first so it can never wrap alone under a long name
     head.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
-      ...(f ? [chip("Crit " + f.criticality, "crit"), chip(FACILITY_TYPES[f.type] || f.type, "type")] : []),
+      ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit"), chip(FACILITY_TYPES[f.type] || f.type, "type")] : []),
       el("b", f?.name || g.facility_id, "card-title"),
       ...(f?.occupancy ? [el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : []));
     c.append(head, el("div", lead.reason || "", "why"), ...g.rows.map((d) => optionRow(d, shown, ctx)), ...[decisionLine(g, ctx)].filter(Boolean));
@@ -277,10 +281,10 @@ function drawHeadline(state, zones, crews, shelters, dispatches) {
   const covered = new Set(crews.filter((c) => c.status !== "AVAILABLE").map((c) => c.assigned_facility_id));
   const unassigned = high.filter((f) => !covered.has(f.facility_id));
   const tiles = [["High-risk facilities", high.length],
-    ["People exposed", zones.reduce((n, z) => n + (z.people_exposed ?? 0), 0).toLocaleString("en-US")],
+    ["People in affected area (est.)", zones.reduce((n, z) => n + (z.people_exposed ?? 0), 0).toLocaleString("en-US")],
     ["Awaiting decision", unassigned.filter((f) => live.has(f.facility_id)).length],
     ["No recommendation yet", unassigned.filter((f) => !live.has(f.facility_id)).length],
-    ["Crews committed", `${crews.filter((c) => c.status !== "AVAILABLE").length} of ${crews.length}`],
+    ["Crews assigned", `${crews.filter((c) => c.status !== "AVAILABLE").length} of ${crews.length}`],
     ["Shelter spaces free", shelters.reduce((n, x) => n + (x.available_spaces ?? 0), 0).toLocaleString("en-US")]];
   // No "first recommendation after the quake" tile: it needs the time a card was written, and the dispatches table
   // only carries recommended_at, which is when the facility turned HIGH.
@@ -297,7 +301,7 @@ legend.onAdd = () => {
   const d = L.DomUtil.create("details", "legend");
   d.open = window.innerWidth >= 1500;
   d.innerHTML = "<summary>Legend</summary>" +
-    '<div><i class="dot ok"></i>Facility OK <i class="dot watch"></i>Watch <i class="dot high"></i>High risk</div>' +
+    '<div><i class="dot ok"></i>Normal <i class="dot watch"></i>Elevated <i class="dot high"></i>High risk</div>' +
     '<div><i class="sw solid"></i>Real hazard <i class="sw drill"></i>Simulated hazard (DRILL)</div>' +
     '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Crew route (hover or click a card)</div>' +
     '<div><i class="ring-sw"></i>Shelter (bigger ring = more space, grey = full)</div>';

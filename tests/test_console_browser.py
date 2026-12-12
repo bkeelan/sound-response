@@ -187,7 +187,7 @@ def test_feed_groups_options_per_facility_and_marks_drill_cards(open_console):
     assert [c["drill"] for c in cards] == [False, True, True]
     assert [c["why"] for c in cards] == [1, 1, 1]  # one reason per card, not one per option
     f1 = cards[1]["options"]
-    assert [o["label"] for o in f1] == ["Option 1", "Backup", "Option 3"]
+    assert [o["label"] for o in f1] == ["Recommended crew", "Alternate crew", "Option 3"]
     assert [o["superseded"] for o in f1] == [True, True, False]
     assert [o["buttons"] for o in f1] == [0, 0, 0]  # decision controls are one row per card, not per option
     assert [c["decide"] for c in cards] == [1, 1, 0]  # none on a fully superseded card
@@ -215,10 +215,10 @@ def test_recording_a_decision_shows_sent_and_survives_the_redraw(open_console):
     assert "Record decision:" in card.inner_text()  # real-hazard card: no DRILL suffix
     assert "offered" not in card.inner_text()  # an offer is the default state, not worth a word
     assert card.locator(".decide").count() == 1
-    card.get_by_role("button", name="Accept 1").click()
+    card.get_by_role("button", name="Accept recommended").click()
     page.wait_for_function("document.querySelector(\"[id='card-F-2>Q1'] .sent\")")
     page.evaluate("poll()")  # the 5 s redraw rebuilds every card
-    assert "Sent: accept option 1" in card.inner_text() and card.locator("button").count() == 0
+    assert "Sent: accept recommended crew" in card.inner_text() and card.locator("button").count() == 0
     assert "Record decision (DRILL):" in page.locator("[id='card-F-1>Q1']").inner_text()
     assert problems == []
 
@@ -258,8 +258,8 @@ def test_a_crew_offered_on_two_cards_is_flagged_and_taken_after_an_accept(open_c
     ]
     page, problems = open_console("twice", feed)
     assert "also offered for F-2" in page.locator("[id='dispatch-F-1>Q1-O1']").inner_text()
-    page.locator("[id='card-F-1>Q1']").get_by_role("button", name="Accept 1").click()
+    page.locator("[id='card-F-1>Q1']").get_by_role("button", name="Accept recommended").click()
     page.wait_for_function("document.querySelector(\"[id='card-F-1>Q1'] .sent\")")
     assert "crew taken" in page.locator("[id='dispatch-F-2>Q1-O1']").inner_text()
-    assert page.locator("[id='card-F-2>Q1']").get_by_role("button", name="Accept 1").is_disabled()
+    assert page.locator("[id='card-F-2>Q1']").get_by_role("button", name="Accept recommended").is_disabled()
     assert problems == []
