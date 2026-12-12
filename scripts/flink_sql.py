@@ -5,9 +5,8 @@ that pastes cleanly into a chat. Each statement is submitted as the same princip
 statements use (the app_manager service account's Flink key, terraform/sound-response/main.tf), with the
 same catalog and database properties, so objects it creates have the same owner.
 
-REST API source: scripts/pit_decisions/sql_shell.py in the sibling quickstart-streamhouse checkout
-(FlinkSession: submit, wait, results with the `metadata.next` link, delete) is what the paths, body shape and
-status fields below follow. Not covered by that source and therefore
+The paths, body shape and status fields follow the Flink REST API (submit, wait, results via the
+`metadata.next` link, delete). Not confirmed against it and therefore
 UNVERIFIED: check against https://docs.confluent.io/cloud/current/flink/operate-and-deploy/flink-rest-api.html
   * the `op` integers in result rows (0 insert, 1 update_before, 2 update_after, 3 delete),
   * GET .../statements/{name}/exceptions returning {"data": [{"message": ...}]},

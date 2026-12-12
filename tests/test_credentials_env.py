@@ -20,7 +20,6 @@ def test_kafka_credentials_come_from_env_when_all_set(monkeypatch, tmp_path):
     assert creds["cluster_id"] == "lkc-1"
     assert creds["environment_id"] == ""
     assert creds["compute_pool_id"] == ""
-    assert "hotel_webhook_url" not in creds
 
 
 def test_partial_env_falls_back_to_state(monkeypatch, tmp_path):
