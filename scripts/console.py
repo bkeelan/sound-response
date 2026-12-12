@@ -47,6 +47,7 @@ LATEST_BY = {
     "shelter_inventory": "as_of",
     "dispatches": "recommended_at",
     "sitreps": "written_at",
+    "decisions": "decided_at",
 }
 # A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
 STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
@@ -207,6 +208,42 @@ def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
             return [{**r, "nws_zone": r.get("nws_zone") or r["key"]} for r in latest("sitreps", optional=True)]
         except HTTPException:
             return []
+
+    def sink_decisions():
+        # Under --fake the console writes to its own file (tmp/decisions.jsonl), which FakeLightning does not read;
+        # a replay directory may carry decisions.jsonl of its own, so both feed the list. A live sink has no path.
+        path = getattr(sink, "path", None)
+        if not fake or path is None or not Path(path).exists():
+            return []
+        found = []
+        with Path(path).open(encoding="utf-8") as handle:
+            for line in handle:
+                if line.strip():
+                    rec = json.loads(line)
+                    if rec.get("value") is not None:
+                        found.append({"key": rec["key"], **rec["value"]})
+        return found
+
+    @app.get("/api/decisions")
+    def recorded_decisions():
+        # Display-only and secondary, like sitreps: the table may not be deployed, and a failed read must never cost
+        # the operator the cards. The page fetches this on its own timer; [] is the whole failure story.
+        try:
+            # Copies: rows() may hand back the cached Lightning result shared with other requests.
+            found = [dict(r) for r in rows("decisions", optional=True)]
+            replay = getattr(getattr(lightning, "backend", lightning), "directory", None)
+            own = Path(replay) / "decisions.jsonl" if replay else None
+            sink_file = getattr(sink, "path", None)
+            if not (own and sink_file and Path(sink_file).resolve() == own.resolve()):  # else already read above
+                found += sink_decisions()
+        except (HTTPException, OSError, ValueError):
+            return []
+        # decided_at is a datetime in the sink file ("T", offset) and "YYYY-MM-DD HH:MM:SS" from Lightning; compare
+        # both as one shape so the newest wins whichever source it came from.
+        for r in found:
+            r["_at"] = str(r.get("decided_at") or "").replace("T", " ").removesuffix("Z").split("+")[0]
+        newest = dedupe_latest(sorted(found, key=lambda r: r["_at"], reverse=True), "key", "_at")
+        return [{**{k: v for k, v in r.items() if k != "_at"}, "dispatch_id": r["key"]} for r in newest]
 
     @app.post("/api/decisions")
     def decide(body: DecisionIn):

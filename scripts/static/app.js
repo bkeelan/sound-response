@@ -113,6 +113,7 @@ const offeredAt = new Map(); // facility_id -> crew_ids with an open offer there
 // Pins by card, not facility: a facility can have a card per event, and only the one clicked is lit. The map fit and
 // the lines are per facility. Called by a card, its button, a marker or Esc; never by hover or a poll.
 function setPinned(fid, key = null) {
+  if (fid && zoneFocus) { zoneFocus = null; markZoneFocus(); }
   focus.pinned = fid;
   focus.card = fid ? key : null;
   for (const c of document.querySelectorAll("#dispatches .card[data-facility]")) {
@@ -133,11 +134,38 @@ function fitFocus(fid) {
   if (!f) return;
   const points = [[f.lat, f.lon]];
   for (const [id, e] of crewMarkers) if (e.fid === fid || offeredAt.get(fid)?.includes(id)) points.push(e.marker.getLatLng());
+  fitPoints(points);
+}
+function fitPoints(points) {
   map.fitBounds(L.latLngBounds(points), { paddingTopLeft: [60, 60], paddingBottomRight: [60, 90], maxZoom: 14,
     animate: !reducedMotion() });
 }
+// Zone focus: one zone's High facilities fitted on the map and its dispatch cards outlined. Exclusive with a card pin
+// (the pin owns the map view and the route lines), so each clears the other. Fitted once per press, never by a poll.
+let zoneFocus = null;
+const zoneHigh = (code) => [...lookup.facilities.values()].filter((f) => f.nws_zone === code && f.risk === "HIGH");
+function markZoneFocus() {
+  for (const c of document.querySelectorAll("#dispatches .card[data-facility]"))
+    c.classList.toggle("zone-lit", !!zoneFocus && lookup.facilities.get(c.dataset.facility)?.nws_zone === zoneFocus);
+  for (const b of document.querySelectorAll("#zones .zone-btn")) {
+    const on = b.dataset.zone === zoneFocus;
+    b.setAttribute("aria-pressed", String(on));
+    b.closest(".briefing")?.classList.toggle("focused", on);
+  }
+}
+function setZoneFocus(code) {
+  if (code === zoneFocus) return;
+  if (code) setPinned(null);
+  zoneFocus = code;
+  markZoneFocus();
+  if (!code) return;
+  const high = zoneHigh(code);
+  if (high.length) fitPoints(high.map((f) => [f.lat, f.lon]));
+  announce(`Zone ${code} focused: ${high.length} High ${high.length === 1 ? "facility" : "facilities"}`);
+}
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !e.defaultPrevented && focus.pinned && !e.target.closest?.("input, select, textarea")) setPinned(null);
+  if (e.key !== "Escape" || e.defaultPrevented || e.target.closest?.("input, select, textarea")) return;
+  if (focus.pinned) setPinned(null); else if (zoneFocus) setZoneFocus(null);
 });
 // A facility without a card keeps its tooltip and nothing else. The card is found in the DOM, not in the data, so
 // "has a card" means what the operator can see.
@@ -237,10 +265,28 @@ function zoneTag(z, r) {
   if (z) return z.source === "MIXED" ? [" ", el("span", "REAL + DRILL", "drill-tag")] : drillTag(z);
   return drillTag(r || {});
 }
+// What the operator still has to do in a zone, from rows the console already holds, in a fixed order; zero items are
+// not shown. "Awaiting" is the headline's own count (awaitingGroups), so the two never disagree.
+function attentionItems(code, z, shelterZones) {
+  const offered = new Set(lastDispatches.map((d) => d.facility_id + ">" + d.event_id));
+  const bare = zoneHigh(code).filter((f) => !offered.has(f.facility_id + ">" + f.top_event_id)).length;
+  const cards = awaitingGroups.filter((g) => lookup.facilities.get(g.facility_id)?.nws_zone === code).length;
+  const over = shelterZones.has(code) && z ? (z.people_exposed ?? 0) - (z.shelter_spaces ?? 0) : 0;
+  return [[bare, `${num(bare)} High without a recommendation`],
+    [cards, `${num(cards)} ${cards === 1 ? "card" : "cards"} awaiting a decision`],
+    [over, `${num(over)} more occupants than open shelter spaces`]].filter(([n]) => n > 0).map(([, t]) => t);
+}
 function briefingCard(code, z, r, shelterZones) {
   const high = z?.facilities_high ?? 0;
-  const c = el("div", null, "briefing " + (high > 0 ? "hi" : (z?.facilities_watch ?? 0) > 0 ? "watch" : ""));
-  const head = el("h3"); head.append(zoneLabel(code), ...zoneTag(z, r));
+  const c = el("div", null, "briefing " + (high > 0 ? "hi" : (z?.facilities_watch ?? 0) > 0 ? "watch" : "") + (zoneFocus === code ? " focused" : ""));
+  const head = el("h3");
+  const btn = el("button", zoneLabel(code), "zone-btn");
+  btn.type = "button";
+  btn.dataset.zone = code;
+  btn.setAttribute("aria-pressed", String(zoneFocus === code));
+  btn.title = "Show this zone's High facilities on the map (Esc to release)";
+  btn.onclick = () => setZoneFocus(zoneFocus === code ? null : code);
+  head.append(btn, ...zoneTag(z, r));
   const t = r && ms(r.written_at);
   if (r && !isNaN(t)) head.append(el("span", `report ${clock(t).slice(0, 5)} UTC`, "meta"));
   c.append(head);
@@ -252,6 +298,8 @@ function briefingCard(code, z, r, shelterZones) {
     const f = el("div", null, "facts-line");
     f.append(row(now, fact(z.facilities_high, "High", "f-high"), fact(z.facilities_watch, "Elevated"), fact(z.people_exposed, "occupants")), row(shelter));
     c.append(f);
+    const need = attentionItems(code, z, shelterZones);
+    if (need.length) c.append(el("p", "Needs attention: " + need.join(" \u00b7 "), "attention"));
   }
   if (r) {
     // The agent writes "Zone WAZnnn: ..." and the card is already headed by the zone; the DRILL prefix stays.
@@ -264,6 +312,8 @@ function briefingCard(code, z, r, shelterZones) {
   return c;
 }
 function drawBriefings() {
+  // The redraw rebuilds the buttons, which would drop keyboard focus from the one just pressed.
+  const refocus = document.activeElement?.classList?.contains("zone-btn") ? document.activeElement.dataset.zone : null;
   const reports = new Map(sitrepRows.map((r) => [r.nws_zone, r]));
   const facts = new Map(zoneRows.map((z) => [z.nws_zone, z]));
   const shelterZones = new Set([...lookup.facilities.values()].filter((f) => f.type === "SHELTER").map((f) => f.nws_zone));
@@ -282,6 +332,7 @@ function drawBriefings() {
   const quiet = zoneRows.filter((z) => !shown.includes(z.nws_zone)).length;
   if (quiet) items.push(el("div", `${quiet} other ${quiet === 1 ? "zone" : "zones"}: no facilities at risk`, "meta quiet"));
   fillPanel($("zones"), items, "No zone has facilities at risk.");
+  if (refocus) [...document.querySelectorAll("#zones .zone-btn")].find((b) => b.dataset.zone === refocus)?.focus({ preventScroll: true });
 }
 // The fold is an operator preference: remembered across reloads where storage works, and a narrow screen starts closed
 // so the cards are not pushed away. Storage can throw (private window, blocked site data), so it is only ever a hint.
@@ -328,6 +379,15 @@ function crewWorking(d) {
 
 // Survives the 5 s redraw, which rebuilds every card.
 const decided = new Map(); // dispatch_id -> action
+// dispatch_id -> action as recorded on the decisions topic (own timer, so a reload still shows them). Display only:
+// the dispatch rows never change. The in-tab map above answers first, so a click shows at once.
+let recorded = new Map(), awaitingGroups = [], dispatchesLoaded = false, lastHeadline = null;
+const decisionFor = (id) => decided.get(id) ?? recorded.get(id);
+// A group counts as decided when any offer on its card has an ACCEPT or REJECT behind it.
+const groupDecision = (g) => {
+  const acts = g.rows.filter((d) => d.status === "OFFERED").map((d) => decisionFor(d.dispatch_id)).filter(Boolean);
+  return acts.includes("ACCEPT") ? "ACCEPT" : acts[0] || null;
+};
 function announce(text) { $("announce").textContent = text; }
 async function decide(d, action) {
   let r;
@@ -337,7 +397,7 @@ async function decide(d, action) {
   } catch (e) { r = { ok: false, status: e.message }; }
   if (!r.ok) { const msg = "Decision failed: " + r.status; $("status").textContent = msg; announce(msg); return false; }
   decided.set(d.dispatch_id, action);
-  drawDispatches(lastDispatches);
+  drawDispatches(lastDispatches); redrawHeadline();
   announce(recordedText(d, action));
   // The decision buttons were replaced by the result line; put focus on the card's pin button, not on the page top.
   document.getElementById("dispatch-" + d.dispatch_id)?.closest(".card")?.querySelector(".pin-btn")?.focus({ preventScroll: true });
@@ -423,6 +483,11 @@ function decisionLine(g, ctx) {
     box.append(el("span", recordedText(sent[0], decided.get(sent[0].dispatch_id)), "sent"));
     return box;
   }
+  const done = groupDecision(g);
+  if (done) {
+    box.append(el("span", (done === "ACCEPT" ? "Accepted" : "Rejected") + tag, "sent decided"));
+    return box;
+  }
   box.append(el("div", "Record decision" + tag + ":", "decide-label"));
   const btns = el("div", null, "decide-btns");
   // Reject goes against the lead (lowest-numbered) offer; the POST payload is per dispatch key either way.
@@ -457,7 +522,7 @@ function drawDispatches(rows) {
     if (!ctx.offered.has(d.crew_id)) ctx.offered.set(d.crew_id, []);
     ctx.offered.get(d.crew_id).push(d.facility_id);
   }
-  for (const [id, action] of decided) if (action === "ACCEPT" && byId.has(id)) ctx.taken.set(byId.get(id).crew_id, byId.get(id).facility_id);
+  for (const id of new Set([...recorded.keys(), ...decided.keys()])) if (decisionFor(id) === "ACCEPT" && byId.has(id)) ctx.taken.set(byId.get(id).crew_id, byId.get(id).facility_id);
   offeredAt.clear();
   for (const g of groups) for (const d of g.rows) if (d.status === "OFFERED" && !crewWorking(d)) {
     if (!offeredAt.has(d.facility_id)) offeredAt.set(d.facility_id, []);
@@ -475,7 +540,7 @@ function drawDispatches(rows) {
     const lit = focus.card === g.key;
     // prio-N draws the priority stripe; the chip still says the word, so colour is never the only carrier.
     const status = settledLine(g, ctx);
-    const c = el("div", null, "card" + (f ? " prio-" + f.criticality : "") + (g.open ? "" : " superseded") + (status ? " settled" : "") + (lit ? " pinned" : ""));
+    const c = el("div", null, "card" + (f ? " prio-" + f.criticality : "") + (g.open ? "" : " superseded") + (status ? " settled" : "") + (lit ? " pinned" : "") + (zoneFocus && f?.nws_zone === zoneFocus ? " zone-lit" : ""));
     c.id = "card-" + g.key;
     c.dataset.facility = g.facility_id;
     c.dataset.card = g.key;
@@ -538,19 +603,33 @@ function drawDispatches(rows) {
   }), "No agent recommendations yet.");
   if (refocus) [...document.querySelectorAll("#dispatches .card")].find((c) => c.dataset.card === refocus)?.querySelector(refocusSel)?.focus({ preventScroll: true });
   // Announce counts only when they change: the redraw itself must stay silent or every poll would re-read the list.
-  awaitingCards = groups.filter((g) => g.rank === 0).length;
+  awaitingGroups = groups.filter((g) => g.rank === 0 && !groupDecision(g));
+  awaitingCards = awaitingGroups.length;
+  dispatchesLoaded = true;
+  markZoneFocus(); drawBriefings();
   const replanned = groups.filter((g) => g.rows.some((d) => d.status === "SUPERSEDED")).length;
   const msg = `${awaitingCards} recommendations awaiting a decision, ${replanned} re-planned`;
   if (msg !== lastCountMsg) { lastCountMsg = msg; announce(msg); }
 }
 // Sitreps load on their own timer, never inside poll(): a missing table or failed read must not cost the cards
 // their redraw or put "update failed" in the status.
+async function pollDecisions() {
+  try {
+    const rows = await get("/api/decisions");
+    const next = new Map(rows.map((r) => [r.dispatch_id, String(r.action).toUpperCase()]));
+    if ([...next].join() === [...recorded].join()) return;
+    recorded = next;
+    if (dispatchesLoaded) { drawDispatches(lastDispatches); redrawHeadline(); }
+  } catch (e) { /* display only: keep what is shown, say nothing */ }
+}
 async function pollSitreps() {
   try { drawSitreps(await get("/api/sitreps")); } catch (e) { /* secondary panel: keep what is shown, say nothing */ }
 }
 
 // The headline numbers come from rows the console already fetched, so they never disagree with the panels below.
+const redrawHeadline = () => lastHeadline && drawHeadline(...lastHeadline);
 function drawHeadline(state, zones, crews, shelters, dispatches) {
+  lastHeadline = [state, zones, crews, shelters, dispatches];
   const high = state.filter((f) => f.risk === "HIGH");
   const live = new Set(dispatches.filter((d) => d.status !== "SUPERSEDED").map((d) => d.facility_id));
   const covered = new Set(crews.filter((c) => c.status !== "AVAILABLE").map((c) => c.assigned_facility_id));
@@ -591,15 +670,10 @@ legend.addTo(map);
 // Refit only when this set changes (HIGH facilities, hazard rings), so the operator's own panning survives the 5 s
 // polls. Shelters are left out: the ones on open cards sit far from the cluster and zoom the map out to the region.
 // The ring's box is plain arithmetic: Leaflet's L.circle#getBounds needs the circle on a map and throws without one.
-// Only rings centred near the facilities count: the real USGS feed carries quakes from anywhere (a Papua New Guinea
-// event zoomed the map out to the Pacific), and each new far-away event would otherwise force a refit.
 let fitKey = "";
-const NEAR_DEG = 1.5;
 function fitMap(state, hazards) {
   const high = state.filter((f) => f.risk === "HIGH");
-  const placed = state.filter((f) => f.lat != null && f.lon != null);
-  const near = (h) => placed.some((f) => Math.abs(f.lat - h.lat) < NEAR_DEG && Math.abs(f.lon - h.lon) < NEAR_DEG);
-  const rings = hazards.filter((h) => h.lat != null && h.lon != null && near(h));
+  const rings = hazards.filter((h) => h.lat != null && h.lon != null);
   const key = [high.map((f) => f.facility_id).sort(), rings.map((h) => h.event_id).sort()].join("|");
   if (key === fitKey) return;
   if (!high.length) { fitKey = key; return; }
@@ -645,4 +719,4 @@ async function poll() {
     if ($("announce").textContent !== msg) announce(msg);
   }
 }
-poll(); pollSitreps(); setInterval(poll, POLL_MS); setInterval(pollSitreps, POLL_MS); requestAnimationFrame(animate);
+poll(); pollSitreps(); pollDecisions(); setInterval(poll, POLL_MS); setInterval(pollSitreps, POLL_MS); setInterval(pollDecisions, POLL_MS); requestAnimationFrame(animate);

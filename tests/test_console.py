@@ -379,3 +379,57 @@ def test_a_failing_sitreps_read_is_an_empty_list_and_the_rest_still_serves(drill
     c = TestClient(create_app(CachedLightning(_SitrepsBroken(drill_dir), ttl=0), FakeSink(drill_dir)))
     assert c.get("/api/sitreps").json() == []
     assert c.get("/api/state").status_code == 200 and c.get("/api/dispatches").status_code == 200
+
+
+def _decision(at, action, dispatch="F-001>Q1-O1"):
+    value = {"decided_at": at, "action": action, "crew_id": "C-01", "facility_id": "F-001", "is_drill": True}
+    return json.dumps({"key": dispatch, "value": value}) + "\n"
+
+
+def test_decisions_returns_the_newest_decision_per_dispatch(tmp_path):
+    (tmp_path / "decisions.jsonl").write_text(
+        _decision("2026-12-12 05:00:00.000000", "ACCEPT")
+        + _decision("2026-12-12 05:05:00.000000", "REJECT")
+        + _decision("2026-12-12 05:01:00.000000", "ACCEPT", "F-002>Q1-O1"),
+        encoding="utf-8",
+    )
+    c = TestClient(create_app(CachedLightning(FakeLightning(tmp_path), ttl=0), FakeSink(tmp_path)))
+    got = {r["dispatch_id"]: r for r in c.get("/api/decisions").json()}
+    assert sorted(got) == ["F-001>Q1-O1", "F-002>Q1-O1"]
+    assert got["F-001>Q1-O1"]["action"] == "REJECT" and got["F-001>Q1-O1"]["is_drill"] is True
+
+
+def test_decisions_under_fake_also_reads_the_file_the_console_writes(tmp_path):
+    replay, tmp = tmp_path / "replay", tmp_path / "tmp"
+    replay.mkdir()
+    (replay / "decisions.jsonl").write_text(_decision("2026-12-12 05:00:00.000000", "ACCEPT"), encoding="utf-8")
+    sink = FakeSink(tmp)
+    c = TestClient(create_app(CachedLightning(FakeLightning(replay), ttl=0), sink, fake=True))
+    body = {
+        "action": "reject",
+        "crew_id": "C-01",
+        "facility_id": "F-001",
+        "dispatch_id": "F-001>Q1-O1",
+        "is_drill": True,
+    }
+    assert c.post("/api/decisions", json=body).status_code == 200
+    [row] = c.get("/api/decisions").json()  # the console's own, newer REJECT wins over the replay's ACCEPT
+    assert row["dispatch_id"] == "F-001>Q1-O1" and row["action"] == "REJECT"
+    assert len(c.get("/api/decisions").json()) == 1  # a second read does not double the cached rows
+
+
+def test_decisions_is_empty_when_the_table_is_missing(client):
+    assert client.get("/api/decisions").json() == []
+
+
+class _DecisionsBroken(FakeLightning):
+    def query(self, sql, *args):
+        if "decisions" in sql:
+            raise LightningError("Lightning is down")
+        return super().query(sql, *args)
+
+
+def test_a_failing_decisions_read_is_an_empty_list_and_the_rest_still_serves(drill_dir):
+    c = TestClient(create_app(CachedLightning(_DecisionsBroken(drill_dir), ttl=0), FakeSink(drill_dir)))
+    assert c.get("/api/decisions").json() == []
+    assert c.get("/api/state").status_code == 200 and c.get("/api/dispatches").status_code == 200

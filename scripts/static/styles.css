@@ -1,5 +1,5 @@
-:root { --accent:#1565c0; --on-accent:#fff; --line:#d5d9e0; --btn:#f4f5f7; --btn-line:#8a929e; --prio-critical:#b71c1c; --prio-important:#7a5c00; --muted:#59606a; --ok:#2e8b57; --watch:#d9a400; --high:#c62828; --drill:#6a1b9a; --bg:#f4f5f7; --fg:#1d232b; --card:#fff; }
-@media (prefers-color-scheme: dark) { :root { --muted:#aab1bd; --bg:#161a20; --fg:#e6e9ee; --card:#202630; --accent:#90caf9; --on-accent:#0d1b2a; --line:#394250; --btn:#2b3340; --btn-line:#7d8796; --prio-critical:#ff8a80; --prio-important:#ffd54f; } }
+:root { --attention:#8a5100; --accent:#1565c0; --on-accent:#fff; --line:#d5d9e0; --btn:#f4f5f7; --btn-line:#8a929e; --prio-critical:#b71c1c; --prio-important:#7a5c00; --muted:#59606a; --ok:#2e8b57; --watch:#d9a400; --high:#c62828; --drill:#6a1b9a; --bg:#f4f5f7; --fg:#1d232b; --card:#fff; }
+@media (prefers-color-scheme: dark) { :root { --attention:#ffc260; --muted:#aab1bd; --bg:#161a20; --fg:#e6e9ee; --card:#202630; --accent:#90caf9; --on-accent:#0d1b2a; --line:#394250; --btn:#2b3340; --btn-line:#7d8796; --prio-critical:#ff8a80; --prio-important:#ffd54f; } }
 * { box-sizing: border-box; }
 body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; flex-direction:column; height:100vh; }
 #drill-banner { background:var(--drill); color:#fff; font-weight:700; text-align:center; padding:6px; letter-spacing:.04em; }
@@ -122,3 +122,10 @@ a.replaced-by { color:#0b57d0; }
 .more-zones > summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
 /* The agent's name is a quiet subtitle under the section heading, so "(Claude)" cannot orphan on a heading line. */
 p.by { margin:0 0 6px; font-size:11px; color:var(--muted); }
+
+/* Zone focus: the zone name is the control; its cards get an outline and a faint tint, nothing is dimmed. */
+.zone-btn { font:inherit; font-weight:650; color:var(--fg); background:none; border:0; padding:0; cursor:pointer; text-align:left; text-decoration:underline dotted; text-underline-offset:3px; }
+.zone-btn:hover { color:var(--accent); } .zone-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:2px; }
+.briefing.focused { background:color-mix(in srgb, var(--accent) 10%, transparent); } .briefing.focused .zone-btn { color:var(--accent); }
+.card.zone-lit { outline:2px dashed var(--accent); outline-offset:-1px; border-radius:4px; background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
+.briefing p.attention { color:var(--attention); font-size:11px; font-weight:600; }

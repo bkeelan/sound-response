@@ -740,3 +740,194 @@ def test_zone_facts_render_when_sitreps_fail_and_the_rest_of_the_page_is_unaffec
         page.close()
         server.should_exit = True
         thread.join(timeout=5)
+
+
+def _fixture_table(name):
+    rows = {}
+    for line in (SITREP_FIXTURE / f"{name}.jsonl").read_text(encoding="utf-8").splitlines():
+        rec = json.loads(line)
+        old = rows.get(rec["key"])
+        stamp = rec["value"].get("updated_at") or rec["value"].get("as_of") or rec["value"].get("recommended_at") or ""
+        if old is None or stamp >= old[0]:
+            rows[rec["key"]] = (stamp, rec["value"])
+    return {k: v for k, (_, v) in rows.items()}
+
+
+def _fixture_zone_facts():
+    """What the console should derive from the sitreps fixture, computed here from the raw rows."""
+    facilities = _fixture_table("facility_state")
+    dispatches = _fixture_table("dispatches")
+    crews = _fixture_table("crews")
+    groups = {}
+    for key, d in dispatches.items():
+        groups.setdefault((d["facility_id"], d["event_id"]), {})[key] = d
+    awaiting = []  # (facility, event, offered dispatch ids): open and no crew already working the facility
+    for (fid, eid), rows in groups.items():
+        live = [d for d in rows.values() if d["status"] != "SUPERSEDED"]
+        if not any(d["status"] in ("OFFERED", "ACCEPTED") for d in rows.values()):
+            continue
+        working = any(
+            crews.get(d["crew_id"], {}).get("status") not in (None, "AVAILABLE")
+            and crews[d["crew_id"]].get("assigned_facility_id") == fid
+            for d in live
+        )
+        if not working:
+            awaiting.append((fid, eid, [k for k, d in rows.items() if d["status"] == "OFFERED"]))
+    return facilities, dispatches, awaiting
+
+
+def _zone_cards(zone):
+    facilities, dispatches, _ = _fixture_zone_facts()
+    return {
+        (d["facility_id"], d["event_id"])
+        for d in dispatches.values()
+        if facilities[d["facility_id"]]["nws_zone"] == zone
+    }
+
+
+def _lit(page):
+    return page.locator("#dispatches .card.zone-lit").count()
+
+
+def test_a_zone_button_fits_the_map_to_its_high_facilities_lights_its_cards_and_esc_clears_it(open_console):
+    page, problems = open_console("zone-focus", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .zone-btn")
+    page.emulate_media(reduced_motion="reduce")
+    page.evaluate("map.setView([47.45, -122.45], 7, { animate: false })")
+    before = page.evaluate("map.getZoom()")
+    facilities, _, _ = _fixture_zone_facts()
+    high = [f for f in facilities.values() if f["nws_zone"] == "WAZ316" and f["risk"] == "HIGH"]
+    button = page.locator("#zones .zone-btn", has_text="WAZ316")
+    assert button.evaluate("b => b.tagName") == "BUTTON" and button.get_attribute("aria-pressed") == "false"
+    assert _lit(page) == 0
+    button.click()
+    assert button.get_attribute("aria-pressed") == "true"
+    fitted = page.evaluate(
+        """pts => { const b = map.getBounds(); return { zoom: map.getZoom(), all: pts.every(p => b.contains(p)) }; }""",
+        [[f["lat"], f["lon"]] for f in high],
+    )
+    assert fitted["all"] and before < fitted["zoom"] <= 14
+    assert page.locator("#announce").inner_text() == f"Zone WAZ316 focused: {len(high)} High facilities"
+    # The cards of exactly this zone are lit; the others keep their normal look (nothing is dimmed).
+    assert _lit(page) == len(_zone_cards("WAZ316")) > 0
+    assert page.locator("#dispatches .card:not(.zone-lit)").evaluate_all(
+        "c => c.every(x => getComputedStyle(x).opacity === '1')"
+    )
+    # A poll neither refits nor drops the focus.
+    page.evaluate("map.setView([47.9, -121.9], map.getZoom(), { animate: false })")
+    page.evaluate("poll()")
+    page.wait_for_function("document.querySelector('#status').textContent.startsWith('Served live')")
+    assert page.evaluate("map.getCenter().lat") == pytest.approx(47.9)
+    assert page.locator("#zones .zone-btn", has_text="WAZ316").get_attribute("aria-pressed") == "true"
+    assert _lit(page) == len(_zone_cards("WAZ316"))
+    page.keyboard.press("Escape")
+    assert button.get_attribute("aria-pressed") == "false" and _lit(page) == 0
+    # Pressing the same button again also clears it.
+    button.click()
+    button.click()
+    assert button.get_attribute("aria-pressed") == "false" and _lit(page) == 0
+    assert problems == []
+
+
+def test_zone_focus_and_a_card_pin_clear_each_other(open_console):
+    page, problems = open_console("zone-vs-pin", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .zone-btn")
+    zone = page.locator("#zones .zone-btn", has_text="WAZ316")
+    zone.click()
+    assert _lit(page) > 0
+    page.locator("#dispatches .card .pin-btn").first.click()
+    assert page.evaluate("zoneFocus") is None and _lit(page) == 0
+    assert zone.get_attribute("aria-pressed") == "false"
+    assert page.evaluate("focus.pinned") is not None
+    zone.click()
+    assert page.evaluate("focus.pinned") is None and page.locator("#dispatches .card.pinned").count() == 0
+    assert page.locator("#dispatches .pin-btn[aria-pressed=true]").count() == 0
+    assert zone.get_attribute("aria-pressed") == "true"
+    assert problems == []
+
+
+def test_the_zone_button_works_from_the_keyboard_and_keeps_focus_across_a_redraw(open_console):
+    page, problems = open_console("zone-keys", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .zone-btn")
+    zone = page.locator("#zones .zone-btn", has_text="WAZ316")
+    zone.focus()
+    page.keyboard.press("Enter")
+    assert zone.get_attribute("aria-pressed") == "true"
+    page.evaluate("poll()")
+    page.wait_for_function("document.querySelector('#status').textContent.startsWith('Served live')")
+    assert page.evaluate("document.activeElement.dataset.zone") == "WAZ316"
+    page.keyboard.press("Space")
+    assert zone.get_attribute("aria-pressed") == "false" and _lit(page) == 0
+    assert problems == []
+
+
+def test_needs_attention_lines_show_only_non_zero_items_in_order(open_console):
+    facilities, dispatches, awaiting = _fixture_zone_facts()
+    zones = _fixture_table("zone_impact")
+    # Drop every card of two WAZ316 High facilities so the zone has High facilities without a recommendation.
+    bare = [k for k, f in facilities.items() if f["nws_zone"] == "WAZ316" and f["risk"] == "HIGH"][:2]
+    kept = [(k, d) for k, d in dispatches.items() if d["facility_id"] not in bare]
+    page, problems = open_console("attention", kept, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .briefing .attention")
+    awaiting = [a for a in _fixture_zone_facts()[2] if a[0] not in bare]  # same rule, minus the dropped cards
+    shelter_zones = {f["nws_zone"] for f in facilities.values() if f["type"] == "SHELTER"}
+
+    def expected(zone):
+        high = [k for k, f in facilities.items() if f["nws_zone"] == zone and f["risk"] == "HIGH"]
+        have = {(d["facility_id"], d["event_id"]) for d in kept_rows.values()}
+        n_bare = sum((k, facilities[k]["top_event_id"]) not in have for k in high)
+        n_cards = sum(facilities[a[0]]["nws_zone"] == zone for a in awaiting)
+        over = zones[zone]["people_exposed"] - zones[zone]["shelter_spaces"] if zone in shelter_zones else 0
+        out = []
+        if n_bare:
+            out.append(f"{n_bare:,} High without a recommendation")
+        if n_cards:
+            out.append(f"{n_cards:,} {'card' if n_cards == 1 else 'cards'} awaiting a decision")
+        if over > 0:
+            out.append(f"{over:,} more occupants than open shelter spaces")
+        return "Needs attention: " + " · ".join(out) if out else None
+
+    kept_rows = dict(kept)
+    texts = page.locator("#zones .briefing").evaluate_all(
+        """els => els.map(e => [e.querySelector('.zone-btn').dataset.zone,
+                                e.querySelector('.attention')?.textContent ?? null])"""
+    )
+    assert texts
+    for zone, text in texts:
+        assert text == expected(zone), zone
+    got = dict(texts)
+    assert got["WAZ316"].startswith("Needs attention: 2 High without a recommendation")
+    assert "no shelter" not in (got["WAZ317"] or "") and "occupants than" not in (got["WAZ317"] or "")  # zone has none
+    assert problems == []
+
+
+def test_a_recorded_decision_leaves_the_awaiting_count_and_shows_accepted_after_a_reload(open_console):
+    page, problems = open_console("undecided", None, base=SITREP_FIXTURE)
+    page.wait_for_selector("#zones .zone-btn")
+    start = page.evaluate("awaitingCards")
+    _, _, awaiting = _fixture_zone_facts()
+    assert start == len(awaiting)
+    fid, _, offered = awaiting[0]
+    decision = {
+        "decided_at": "2026-12-12T06:10:00+00:00",
+        "action": "ACCEPT",
+        "crew_id": "C-01",
+        "facility_id": fid,
+        "is_drill": True,
+    }
+    page, problems = open_console(
+        "decided", None, base=SITREP_FIXTURE, append={"decisions.jsonl": [(offered[0], decision)]}
+    )
+    page.wait_for_function("recorded.size === 1")
+    assert page.evaluate("awaitingCards") == start - 1
+    assert page.locator("#headline .kpi.todo b").inner_text() == str(start - 1)
+    card = page.locator(f"#dispatches .card[data-facility='{fid}']").first
+    assert "Accepted (DRILL)" in card.inner_text() and card.locator(".decide button").count() == 0
+    page.reload()
+    page.wait_for_function("recorded.size === 1 && document.querySelector('#dispatches .card')")
+    assert (
+        page.locator(f"#dispatches .card[data-facility='{fid}']").first.locator(".decided").inner_text()
+        == "Accepted (DRILL)"
+    )
+    assert page.evaluate("awaitingCards") == start - 1
+    assert problems == []
