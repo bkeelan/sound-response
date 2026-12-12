@@ -8,7 +8,8 @@
 # Ordering: the eight source tables are created in parallel. The hazard normalizer (30) and the
 # exposure table (31) read only source tables; facility_state (32) reads facility_exposure and
 # zone_impact (33) reads facility_state. Each Lightning Table is enabled once its topic exists.
-# The dispatch model, tool and agent (40-42) follow, then the dispatch tables and INSERTs (43-47).
+# The dispatch model, tool and agent (40-42) follow, then the dispatch tables and INSERTs (43-47), then the
+# situation-report agent (48-49), which only reads zone_impact and nothing of the dispatch pipeline.
 # ===========================================================================
 
 data "terraform_remote_state" "core" {
@@ -50,10 +51,11 @@ locals {
     decisions           = "sql/27-source-decisions.sql"
   }
 
-  # Topics Lightning serves to the console and agents. Keep in sync with the served_topics
-  # output; the description is what RTCE shows an agent choosing a table, so it states what the
-  # rows are and how to read them.
-  lightning_topics = var.enable_lightning ? {
+  # Topics Lightning serves to the console and agents (served_topics output). The description is
+  # what RTCE shows an agent choosing a table, so it states what the rows are and how to read them.
+  # pipeline_lightning_topics feeds confluent_rtce_topic.served; sitreps has its own resource so a
+  # failed situation-report table can't block `served`, which the dispatch INSERTs depend on.
+  pipeline_lightning_topics = var.enable_lightning ? {
     facilities        = "Fictional facilities (substations, pump stations, clinics, schools, bridges, shelters) with location, NWS zone, criticality and occupancy. Each upsert is kept as a version: order by as_of DESC and take the first row per key."
     crews             = "Fictional response crews with type, status (AVAILABLE, EN_ROUTE, ON_SITE), position and assigned facility. Each upsert is kept as a version: order by as_of DESC and take the first row per key."
     crew_telemetry    = "Position, speed and heading of a crew every 5 seconds while EN_ROUTE. Key is the crew_id; order by ts DESC for the latest fix."
@@ -64,6 +66,10 @@ locals {
     decisions         = "Operator ACCEPT or REJECT decisions on dispatch options, keyed by dispatch_id. Simulated when is_drill is true."
     dispatches        = "Dispatch agent's crew options for HIGH-risk facilities, two per facility and event, with crew, ETA, shelter, reason, status and is_drill. Order by recommended_at DESC and take the first row per key."
   } : {}
+  sitrep_lightning_topics = var.enable_lightning ? {
+    sitreps = "Situation-report agent's current report per NWS zone, with the counts it was written from, source and is_drill. Simulated when is_drill is true. Order by written_at DESC and take the first row per key."
+  } : {}
+  lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics)
 }
 
 # --- Source tables ----------------------------------------------------------
@@ -222,7 +228,7 @@ resource "confluent_flink_statement" "zone_impact" {
 # doesn't exist yet leaves the table stuck in FAILED. A served table created after
 # those below has to be added to the depends_on list.
 resource "confluent_rtce_topic" "served" {
-  for_each = local.lightning_topics
+  for_each = local.pipeline_lightning_topics
 
   cloud       = "AWS"
   region      = local.core.cloud_region
@@ -688,5 +694,213 @@ resource "confluent_flink_statement" "insert_replanned_dispatches" {
     confluent_flink_statement.insert_replan_requests,
     confluent_flink_statement.insert_dispatches,
     confluent_rtce_topic.served,
+  ]
+}
+
+# ===========================================================================
+# Situation-report agent (sql/48-49)
+#
+# Order: sitrep_agent (needs dispatch_model) -> sitrep_triggers table and its INSERT (reads zone_impact) ->
+# sitrep_requests table and its INSERT (first version per zone level) -> sitreps table and its own Lightning
+# Table -> INSERT into sitreps (49). Every edge points from these resources to existing ones, never back: no
+# dispatch resource depends on anything here, so a failure here cannot stop or replace a dispatch statement.
+# The long-running INSERTs start after the last dispatch INSERT (47), so on a fresh deploy the dispatch
+# statements claim compute-pool capacity first.
+# ===========================================================================
+
+# CREATE AGENT resolves dispatch_model by name, hence the wait on dispatch_base. No tool.
+resource "confluent_flink_statement" "sitrep_agent" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-agent-sitrep"
+  statement      = file("${path.module}/sql/48-agent-sitrep.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.dispatch_base,
+    terraform_data.dispatch_base_wait,
+  ]
+}
+
+resource "terraform_data" "sitrep_agent_wait" {
+  triggers_replace = [confluent_flink_statement.sitrep_agent.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "sitrep_triggers" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-sitrep-triggers"
+  statement      = file("${path.module}/sql/48-table-sitrep-triggers.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "sitrep_triggers_wait" {
+  triggers_replace = [confluent_flink_statement.sitrep_triggers.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_sitrep_triggers" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-sitrep-triggers"
+  statement      = file("${path.module}/sql/48-insert-sitrep-triggers.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.zone_impact,
+    terraform_data.zone_impact_wait,
+    confluent_flink_statement.sitrep_triggers,
+    terraform_data.sitrep_triggers_wait,
+    confluent_flink_statement.insert_replanned_dispatches,
+  ]
+}
+
+resource "confluent_flink_statement" "sitrep_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-sitrep-requests"
+  statement      = file("${path.module}/sql/48-table-sitrep-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "sitrep_requests_wait" {
+  triggers_replace = [confluent_flink_statement.sitrep_requests.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_sitrep_requests" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-sitrep-requests"
+  statement      = file("${path.module}/sql/48-insert-sitrep-requests.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.insert_sitrep_triggers,
+    confluent_flink_statement.sitrep_requests,
+    terraform_data.sitrep_requests_wait,
+  ]
+}
+
+resource "confluent_flink_statement" "sitreps" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-sitreps"
+  statement      = file("${path.module}/sql/48-table-sitreps.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "sitreps_wait" {
+  triggers_replace = [confluent_flink_statement.sitreps.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+# Same shape as `served`, for one topic. Nothing waits on it: the console reads sitreps, no statement does.
+resource "confluent_rtce_topic" "sitreps" {
+  for_each = local.sitrep_lightning_topics
+
+  cloud       = "AWS"
+  region      = local.core.cloud_region
+  topic_name  = each.key
+  description = each.value
+
+  environment { id = local.core.confluent_environment_id }
+  kafka_cluster { id = local.core.confluent_kafka_cluster_id }
+
+  depends_on = [confluent_flink_statement.sitreps, terraform_data.sitreps_wait]
+}
+
+# dispatch_base for the shared dispatch_agent_log table AI_RUN_AGENT writes to.
+resource "confluent_flink_statement" "insert_sitreps" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-sitreps"
+  statement      = file("${path.module}/sql/49-insert-sitreps.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.sitrep_agent,
+    terraform_data.sitrep_agent_wait,
+    confluent_flink_statement.dispatch_base,
+    terraform_data.dispatch_base_wait,
+    confluent_flink_statement.insert_sitrep_requests,
+    confluent_flink_statement.sitreps,
+    terraform_data.sitreps_wait,
   ]
 }

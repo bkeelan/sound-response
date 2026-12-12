@@ -266,6 +266,43 @@ def test_replan_tables_keep_the_drill_columns_and_dispatches_keeps_both_times():
     assert "PRIMARY KEY" in tables["stale_dispatches"][0] and "PRIMARY KEY" not in tables["replan_requests"][0]
 
 
+def test_sitrep_tables_keep_the_drill_columns_and_the_served_contract():
+    tables = _tables()
+    for name in ("sitrep_triggers", "sitrep_requests", "sitreps"):
+        assert re.search(r"source\s+STRING\s+NOT NULL", tables[name][0]), name
+        assert re.search(r"is_drill\s+BOOLEAN\s+NOT NULL", tables[name][0]), name
+    # One current report per zone: upsert keyed by `key`, with the columns the console reads.
+    sitreps = tables["sitreps"][0]
+    assert "PRIMARY KEY (`key`)" in sitreps
+    for column in (
+        "nws_zone",
+        "report",
+        "facilities_high",
+        "people_exposed",
+        "shelter_spaces",
+        "open_cards",
+        "written_at",
+    ):
+        assert _has_column(sitreps, column), column
+    # AI_RUN_AGENT needs an append-only queue; the trigger table is the upsert "first seen" step before it.
+    assert "PRIMARY KEY" in tables["sitrep_triggers"][0] and "PRIMARY KEY" not in tables["sitrep_requests"][0]
+
+
+def test_sitreps_is_served_without_touching_the_dispatch_lightning_resource():
+    main = (ROOT / "terraform" / "sound-response" / "main.tf").read_text(encoding="utf-8")
+    # `served` (which the dispatch INSERTs depend on) keeps the pipeline map; sitreps has its own resource and
+    # still reaches the served_topics output through lightning_topics.
+    assert re.search(r'resource "confluent_rtce_topic" "served" \{\s*for_each = local\.pipeline_lightning_topics', main)
+    assert re.search(r'resource "confluent_rtce_topic" "sitreps" \{\s*for_each = local\.sitrep_lightning_topics', main)
+    assert "lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics)" in main
+    description = re.search(r'^\s+sitreps = "([^"]*)"', main, re.M).group(1)
+    assert len(description) <= 256
+    # No existing resource may wait on a sitrep resource: a sitrep failure must not block the dispatch pipeline.
+    for block in re.findall(r'resource "[^"]+" "(?!sitrep|insert_sitrep)\w+" \{.*?\n\}', main, re.S):
+        depends_on = block.split("depends_on", 1)[1] if "depends_on" in block else ""
+        assert "sitrep" not in depends_on, block[:80]
+
+
 def test_every_sql_file_holds_one_statement_with_a_sound_statement_name():
     main = (ROOT / "terraform" / "sound-response" / "main.tf").read_text(encoding="utf-8")
     for path in sorted(SQL_DIR.glob("*.sql")):

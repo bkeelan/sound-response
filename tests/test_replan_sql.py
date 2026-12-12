@@ -18,7 +18,8 @@ def _code(path: Path) -> str:
 
 
 def _agent_files() -> list[Path]:
-    return [p for p in sorted(SQL_DIR.glob("*.sql")) if "AI_RUN_AGENT" in _code(p)]
+    # Dispatch-reply rules only: the situation-report agent (sql/49) has its own reply format and parse test.
+    return [p for p in sorted(SQL_DIR.glob("*.sql")) if "'dispatch_agent'" in _code(p)]
 
 
 def test_no_insert_only_op_mapping_anywhere():

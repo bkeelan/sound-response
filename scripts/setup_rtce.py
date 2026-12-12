@@ -894,6 +894,7 @@ NEWEST_FIRST: dict[str, str] = {
     "facility_state": "updated_at",
     "zone_impact": "updated_at",
     "dispatches": "recommended_at",
+    "sitreps": "written_at",
 }
 
 
