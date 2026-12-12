@@ -51,6 +51,10 @@ def test_cloud_config_is_unchanged():
         "schema_registry_api_secret": "rs",
     }
     assert local_kafka.producer_config(cloud)["security.protocol"] == "SASL_SSL"
+    assert "client.id" not in local_kafka.producer_config(cloud)
+    assert local_kafka.producer_config(cloud, client_id="sound-response-drill-simulated")["client.id"] == (
+        "sound-response-drill-simulated"
+    )
     assert local_kafka.registry_config(cloud)["basic.auth.user.info"] == "rk:rs"
     assert local_kafka.serializer_conf(cloud) == {"auto.register.schemas": False, "use.latest.version": True}
 

@@ -132,7 +132,7 @@ class KafkaSink:
         from confluent_kafka.serialization import StringSerializer
 
         registry = SchemaRegistryClient(local_kafka.registry_config(credentials))
-        self.producer = Producer(local_kafka.producer_config(credentials))
+        self.producer = Producer(local_kafka.producer_config(credentials, client_id="sound-response-usgs-nws-feeds"))
         # In the cloud the topic's Flink table owns the registered schema; never register a competing one from here.
         self.serializer = AvroSerializer(registry, HAZARD_RAW_SCHEMA, conf=local_kafka.serializer_conf(credentials))
         self.key_serializer = StringSerializer("utf_8")

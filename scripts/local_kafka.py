@@ -64,8 +64,12 @@ def registry_config(credentials: dict) -> dict[str, str]:
     return config
 
 
-def producer_config(credentials: dict) -> dict:
+def producer_config(credentials: dict, client_id: str = "") -> dict:
     config: dict = {"bootstrap.servers": credentials["bootstrap_servers"], "linger.ms": 20}
+    # Stream Lineage labels a producer node by its client ID; without one every producer is "rdkafka" and the
+    # simulated drill and the real hazard feeds merge into one node.
+    if client_id:
+        config["client.id"] = client_id
     if not is_local(credentials):
         config.update(
             {

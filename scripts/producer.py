@@ -157,7 +157,7 @@ class KafkaSink:
 
         self.credentials = credentials
         self.schema_registry = SchemaRegistryClient(local_kafka.registry_config(credentials))
-        self.producer = Producer(local_kafka.producer_config(credentials))
+        self.producer = Producer(local_kafka.producer_config(credentials, client_id="sound-response-drill-simulated"))
         self.string = StringSerializer("utf_8")
         self.serializers = {}
 
