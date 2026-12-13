@@ -133,6 +133,18 @@ Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, 
 
 `zone_impact` can jump from 0 to 18 High in one update, and `sitrep_triggers` counts only the highest level that update crosses (1, 2, 4, 8 or 16). So WAZ316 gets one report, not one at each level. WAZ317 gets two because the aftershock lifts it from 1 to 5 High. A second drill on the same deployment reaches the same trigger keys and writes no new reports ([sql/48-insert-sitrep-triggers.sql](../terraform/sound-response/sql/48-insert-sitrep-triggers.sql)).
 
+### Replay the recorded drill offline
+
+No cloud account is needed. `uv run console --fake data/drill-replay` shows one moment of the 2026-12-12 drill (T+36, after the re-plan). `uv run console --fake data/drill-timeline` plays the same drill forward from 10 seconds before the first quake to T+35:51, at 10x by default (about 3.5 minutes; `--speed 20` halves that), then holds the last frame. The status line names the drill minute on show, e.g. "Offline replay of a recorded drill — T+12:30 of 35:51, 10x — not live", and "end of recording" once it holds. The clock starts at the page's first request; restart the console to watch again. Accepts and Rejects go to `tmp/decisions.jsonl` as in the static replay.
+
+To rebuild the timeline, take a `uv run snapshot tmp/snaps/HHMMSS` every 30 seconds or so through a cloud drill (folder names in local wall time) and one `uv run snapshot tmp/snaps/final` after it, whose `decisions.jsonl` supplies the operator's decisions, then run this on one line (in PowerShell too):
+
+```shell
+uv run python -m scripts.drill_timeline tmp/snaps data/drill-timeline --date 2026-12-12 --utc-offset -8 --first 124454 --last 132055 --decisions tmp/snaps/final/decisions.jsonl
+```
+
+Each table's file stores a row once with the first and last frame it was served in (`from`, `to`), and `timeline.json` lists the frames' UTC times; frame N serves exactly the rows the snapshot held.
+
 ## 6. Verify
 
 ### From the console's API (what the 2026-12-11 checks used)

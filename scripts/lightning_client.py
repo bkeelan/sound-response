@@ -10,6 +10,7 @@ import json
 import re
 import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -254,6 +255,71 @@ class FakeLightning:
                 rows[::-1] if descending else rows, key=lambda r: _sortable(r.get(m["oc"])), reverse=descending
             )
         return rows[: min(int(m["n"]), max_rows, MAX_ROWS)]
+
+
+def is_timeline(directory: Path) -> bool:
+    """A directory written by scripts/drill_timeline.py, rather than one snapshot or a drill dry run."""
+    return (Path(directory) / "timeline.json").exists()
+
+
+def _utc_seconds(text: str) -> float:
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp()
+
+
+def _drill_clock(seconds: float) -> str:
+    sign, s = ("-" if seconds < 0 else "+"), int(abs(seconds))
+    return f"T{sign}{s // 60}:{s % 60:02d}"
+
+
+class TimelineLightning(FakeLightning):
+    """Plays a recorded drill forward: serves the frame of a drill timeline that `speed` x the time since the first
+    query has reached, then holds the last frame.
+
+    Each row line carries the frames it was served in ({"from", "to", "key", "value"}), so a frame serves exactly
+    what that snapshot held. The clock starts at the first query rather than at construction, so a viewer who
+    opens the page a minute after `uv run console` still sees the drill from its start. `clock` is injectable for
+    tests; it must be monotonic, since a wall clock stepping back would replay frames backwards.
+    """
+
+    def __init__(self, directory: Path, speed: float = 10.0, clock=time.monotonic):
+        super().__init__(directory)
+        manifest = json.loads((self.directory / "timeline.json").read_text(encoding="utf-8"))
+        times = [_utc_seconds(t) for t in manifest["frames"]]
+        self.offsets = [t - times[0] for t in times]  # seconds of drill from the first frame
+        start = manifest.get("drill_start")
+        self.at_drill = [t - (_utc_seconds(start) if start else times[0]) for t in times]  # T+ of each frame
+        self.speed, self.clock = speed, clock
+        self._started: float | None = None
+        self._lines: dict[str, list[dict]] = {}
+        self._lock = threading.Lock()
+
+    def frame(self) -> int:
+        with self._lock:
+            now = self.clock()
+            if self._started is None:
+                self._started = now
+            played = (now - self._started) * self.speed
+        return max(i for i, offset in enumerate(self.offsets) if offset <= played or i == 0)
+
+    def position(self) -> dict:
+        """What the status line shows: the drill minute of the frame being served, and whether it is the last."""
+        f, last = self.frame(), len(self.offsets) - 1
+        label = f"{_drill_clock(self.at_drill[f])} of {_drill_clock(self.at_drill[last])[2:]}, {self.speed:g}x"
+        return {"frame": f, "frames": last + 1, "label": label, "ended": f == last, "speed": self.speed}
+
+    def _load(self, table: str) -> list[dict]:
+        if table not in self._lines:
+            path = self.directory / f"{table}.jsonl"
+            if not path.exists():
+                raise TableNotFound(f"no {path.name} in {self.directory}")
+            with path.open(encoding="utf-8") as handle:
+                self._lines[table] = [json.loads(line) for line in handle if line.strip()]
+        f = self.frame()
+        return [
+            {"key": r["key"], **r["value"]}
+            for r in self._lines[table]
+            if r["from"] <= f <= r["to"] and r.get("value") is not None
+        ]
 
 
 def _compare(left, op: str, right) -> bool:

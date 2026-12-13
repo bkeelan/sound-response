@@ -214,7 +214,7 @@ function animate() {
     ringFor = fid;
   }
   for (const [id, e] of crewMarkers) {
-    const s = Math.min((now - e.at) / 1000, EXTRAPOLATE_MAX_S);
+    const s = Math.min((now - e.at) / 1000, EXTRAPOLATE_MAX_S) * replaySpeed;
     const at = [e.p[0] + e.v[0] * s, e.p[1] + e.v[1] * s];
     e.marker.setLatLng(at);
     const want = e.target && e.fid === (focus.hover || focus.pinned);
@@ -511,7 +511,7 @@ function decisionLine(g, ctx) {
   box.append(btns);
   return box;
 }
-let lastDispatches = [], awaitingCards = 0, lastCountMsg = "", isFake = false;
+let lastDispatches = [], awaitingCards = 0, lastCountMsg = "", isFake = false, replaySpeed = 1;
 function drawDispatches(rows) {
   lastDispatches = rows;
   const shown = new Map(rows.map((d) => [d.dispatch_id, d]));
@@ -702,6 +702,8 @@ async function poll() {
     const [state, zones, hazards, crews, shelters, dispatches, drill] = await Promise.all(
       ["state", "zones", "hazards", "crews", "shelters", "dispatches", "drill"].map((n) => get("/api/" + n)));
     isFake = !!drill.fake;
+    // A replay played at 10x moves the recorded crews 10x as fast between polls, and not at all once it holds.
+    replaySpeed = drill.replay ? (drill.replay.ended ? 0 : drill.replay.speed) : 1;
     lookup.crews = new Map(crews.map((c) => [c.crew_id, c]));
     lookup.hazards = new Map(hazards.map((h) => [h.event_id, h]));
     drawFacilities(state); drawZones(zones); drawHazards(hazards); drawShelters(shelters); drawCrews(crews);
@@ -710,7 +712,10 @@ async function poll() {
     $("attribution").hidden = !hazards.some((h) => !h.is_drill && h.source !== "SIMULATED");
     // The newest timestamp in the data, not the browser clock: it shows how stale the once-a-minute Flink commit is.
     const asOf = newest([state, "updated_at"], [zones, "updated_at"], [crews, "as_of"], [shelters, "as_of"], [dispatches, "recommended_at"]);
-    $("status").textContent = (drill.fake ? "Offline replay of a recorded drill \u2014 not live" : "Served live from Lightning Tables") +
+    // A played-forward replay names the drill minute on show and, once it reaches the end, that it holds there; the
+    // "data as of" clock then reads the recorded time, which is what the cards' own timestamps are compared with.
+    const replay = drill.replay ? ` \u2014 ${drill.replay.label}${drill.replay.ended ? ", end of recording (holding the last frame)" : ""}` : "";
+    $("status").textContent = (drill.fake ? `Offline replay of a recorded drill${replay} \u2014 not live` : "Served live from Lightning Tables") +
       (isNaN(asOf) ? "" : " \u00b7 data as of " + clock(asOf));
     // Last, so a map error cannot keep the banner and attribution above from updating. It does replace the status with
     // "update failed" below, and fitKey stays unset, so the fit is retried (and the error repeated) on the next poll.

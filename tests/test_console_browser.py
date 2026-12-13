@@ -21,7 +21,7 @@ import pytest
 
 from scripts import drill
 from scripts.console import FakeSink, create_app
-from scripts.lightning_client import CachedLightning, FakeLightning
+from scripts.lightning_client import CachedLightning, FakeLightning, TimelineLightning
 
 sync_api = pytest.importorskip("playwright.sync_api")
 uvicorn = pytest.importorskip("uvicorn")
@@ -31,6 +31,7 @@ TILE_HOST = "tile.openstreetmap.org"  # map tiles are decoration; their failures
 AT = "2026-01-15T18:03:30.000Z"
 # The committed recording: HIGH facilities and two hazard rings, the case that used to break the first poll.
 REPLAY = Path(__file__).resolve().parent.parent / "data" / "drill-replay"
+TIMELINE = REPLAY.parent / "drill-timeline"  # the same drill, played forward
 
 
 def _dispatch(facility, n, *, status="OFFERED", superseded_by=None, at=AT, is_drill=True, shelter="S-02"):
@@ -88,11 +89,11 @@ def drill_dir(tmp_path_factory):
     return out
 
 
-def _serve(directory, fake=False):
+def _serve(directory, fake=False, backend=None):
     """The console in a thread of this process: each sandboxed command has its own loopback, so a server started
     by another command would be unreachable."""
     port = _free_port()
-    app = create_app(CachedLightning(FakeLightning(directory), ttl=0), FakeSink(directory), fake=fake)
+    app = create_app(CachedLightning(backend or FakeLightning(directory), ttl=0), FakeSink(directory), fake=fake)
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
@@ -943,4 +944,40 @@ def test_a_recorded_decision_leaves_the_awaiting_count_and_shows_accepted_after_
         == "Accepted (DRILL)"
     )
     assert page.evaluate("awaitingCards") == start - 1
+    assert problems == []
+
+
+def test_the_timeline_replay_grows_the_cards_as_its_clock_advances_and_names_the_drill_minute(browser, tmp_path):
+    now = [0.0]
+    backend = TimelineLightning(TIMELINE, speed=10, clock=lambda: now[0])
+    server, thread, url = _serve(tmp_path, fake=True, backend=backend)
+    page = browser.new_page(viewport={"width": 1400, "height": 900})
+    problems = []
+    page.on("pageerror", lambda e: problems.append(f"script error: {e}"))
+    page.on("response", lambda r: r.status < 400 or TILE_HOST in r.url or problems.append(f"{r.status}: {r.url}"))
+    try:
+        page.goto(url)
+        page.wait_for_function("/^Offline replay/.test(document.querySelector('#status').textContent)", timeout=20000)
+
+        def advance(drill_seconds):
+            now[0] += drill_seconds / backend.speed
+            # All three timers' work, as the page would do within 5 s: reports and decisions have their own polls.
+            page.evaluate("Promise.all([poll(), pollSitreps(), pollDecisions()])")
+            return page.locator("#dispatches .card").count(), page.locator("#status").inner_text()
+
+        cards, status = page.locator("#dispatches .card").count(), page.locator("#status").inner_text()
+        assert cards == 0 and "T-0:10 of 35:51, 10x" in status and "not live" in status
+        counts = [cards]
+        for step in (300, 300, 600, 1500):  # to T+4:50, T+9:50, T+19:50 and past the end
+            cards, status = advance(step)
+            counts.append(cards)
+        assert counts == sorted(counts) and counts[1] > 0 and counts[-1] > counts[1], counts
+        assert "T+35:51 of 35:51" in status and "end of recording" in status
+        assert sum("DRILL:" in t for t in page.locator("#briefings .briefing").all_inner_texts()) >= 2
+        SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+        page.screenshot(path=str(SCREENSHOTS / "timeline-end.png"))
+    finally:
+        page.close()
+        server.should_exit = True
+        thread.join(timeout=5)
     assert problems == []

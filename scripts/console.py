@@ -6,6 +6,7 @@ go back to the `decisions` topic.
 Run:
     uv run console                          # http://127.0.0.1:8000, reads the deployed Lightning Tables
     uv run console --fake tmp/drill-dry-run # offline, from `uv run drill --drill --dry-run` output
+    uv run console --fake data/drill-timeline --speed 10  # a recorded drill played forward (scripts/drill_timeline.py)
 """
 
 from __future__ import annotations
@@ -31,7 +32,9 @@ from scripts.lightning_client import (
     LightningError,
     RateLimited,
     TableNotFound,
+    TimelineLightning,
     dedupe_latest,
+    is_timeline,
     select,
 )
 from scripts.producer import _json_default
@@ -179,7 +182,9 @@ def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
         # expired out of hazards(); the banner follows either.
         offers = latest("dispatches", optional=True)
         active = any(h.get("is_drill") for h in hazards()) or any(d.get("is_drill") for d in offers)
-        return {"active": active, "fake": fake}
+        # A played-forward replay also says which drill minute is showing; a single snapshot has no position.
+        position = getattr(getattr(lightning, "backend", lightning), "position", None)
+        return {"active": active, "fake": fake, **({"replay": position()} if position else {})}
 
     @app.get("/api/crews")
     def crews():
@@ -292,7 +297,12 @@ def _live_backends(local: bool = False):
 
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="console", description="Sound Response dispatch console.")
-    p.add_argument("--fake", metavar="DIR", help="serve from JSONL files in DIR (drill --dry-run output)")
+    p.add_argument(
+        "--fake", metavar="DIR", help="serve from JSONL files in DIR (drill --dry-run output, a snapshot or a timeline)"
+    )
+    p.add_argument(
+        "--speed", type=float, default=10.0, help="with a timeline DIR: drill seconds played per real second"
+    )
     local_kafka.add_local_argument(p)
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--host", default="127.0.0.1", help="bind address; the console has no login, keep it local")
@@ -309,7 +319,10 @@ def main(argv: list[str] | None = None) -> int:
                 f"{directory} does not exist. Create it with: uv run drill --drill --dry-run {directory} --speed 1000"
             )
         # Decisions go to tmp/, not into the replay directory: data/drill-replay is committed and must stay clean.
-        backend, sink = FakeLightning(directory), FakeSink(REPO_TMP)
+        if args.speed <= 0:
+            sys.exit("--speed must be above 0")
+        backend = TimelineLightning(directory, args.speed) if is_timeline(directory) else FakeLightning(directory)
+        sink = FakeSink(REPO_TMP)
         if local_kafka.enabled(
             args.local
         ):  # offline reads, but decisions go to the local broker as they would to the cloud

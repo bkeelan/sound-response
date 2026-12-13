@@ -1,0 +1,8 @@
+{"from": 28, "to": 68, "key": "F-057>DRILL-QUAKE-1-O2", "value": {"decided_at": "2026-12-12 20:59:43.228000", "action": "ACCEPT", "crew_id": "C-09", "facility_id": "F-057", "is_drill": true}}
+{"from": 29, "to": 68, "key": "F-079>DRILL-QUAKE-2-O1", "value": {"decided_at": "2026-12-12 21:00:22.186000", "action": "ACCEPT", "crew_id": "C-16", "facility_id": "F-079", "is_drill": true}}
+{"from": 31, "to": 68, "key": "F-080>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:00:55.300000", "action": "ACCEPT", "crew_id": "C-14", "facility_id": "F-080", "is_drill": true}}
+{"from": 31, "to": 68, "key": "F-061>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:01:01.034000", "action": "ACCEPT", "crew_id": "C-10", "facility_id": "F-061", "is_drill": true}}
+{"from": 31, "to": 68, "key": "F-058>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:01:04.050000", "action": "ACCEPT", "crew_id": "C-07", "facility_id": "F-058", "is_drill": true}}
+{"from": 32, "to": 68, "key": "F-088>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:01:39.410000", "action": "ACCEPT", "crew_id": "C-11", "facility_id": "F-088", "is_drill": true}}
+{"from": 63, "to": 68, "key": "F-060>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:17:51.179000", "action": "ACCEPT", "crew_id": "C-06", "facility_id": "F-060", "is_drill": true}}
+{"from": 63, "to": 68, "key": "F-063>DRILL-QUAKE-1-O1", "value": {"decided_at": "2026-12-12 21:17:53.527000", "action": "ACCEPT", "crew_id": "C-08", "facility_id": "F-063", "is_drill": true}}
