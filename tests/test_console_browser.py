@@ -627,7 +627,7 @@ def test_zone_briefings_pair_the_newest_report_with_the_zone_facts(open_console)
     assert cards.first.locator("h3").count() == 1
     # Sorted by High count: WAZ316 (18) before WAZ317 (5), then WAZ309 (4).
     tacoma = cards.nth(0).inner_text()
-    assert "Tacoma area (WAZ316)" in tacoma and "DRILL" in tacoma and "report 05:43 UTC" in tacoma
+    assert "Tacoma area (WAZ316)" in tacoma and "DRILL" in tacoma and "report as of 05:43 UTC" in tacoma
     assert "Now: 18 High 21 Elevated 4,574 occupants" in " ".join(tacoma.split())
     assert "no shelter in zone" not in tacoma and "open shelter spaces" in tacoma  # the zone has a shelter facility
     assert "crews available" not in tacoma

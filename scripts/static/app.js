@@ -288,7 +288,7 @@ function briefingCard(code, z, r, shelterZones) {
   btn.onclick = () => setZoneFocus(zoneFocus === code ? null : code);
   head.append(btn, ...zoneTag(z, r));
   const t = r && ms(r.written_at);
-  if (r && !isNaN(t)) head.append(el("span", `report ${clock(t).slice(0, 5)} UTC`, "meta"));
+  if (r && !isNaN(t)) head.append(el("span", `report as of ${clock(t).slice(0, 5)} UTC`, "meta"));
   c.append(head);
   if (z) {
     const fact = (n, label, cls) => { const s = el("span", null, cls); s.append(el("b", num(n)), ` ${label}`); return s; };
