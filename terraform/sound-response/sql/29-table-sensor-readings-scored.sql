@@ -11,7 +11,10 @@
 -- default watermark would follow the Kafka record time instead of the reading's time (the drill runs on a controllable
 -- clock). source, is_drill and run_id come from the reading (DRILL invariant); run_id keeps two drills on one
 -- deployment apart.
+-- `key` repeats facility_id because a raw-format Kafka key must be a column named `key` (Confluent rejects
+-- 'key.format' = 'raw' on any other name); facility_id stays as the column readers filter on.
 CREATE TABLE IF NOT EXISTS sensor_readings_scored (
+  `key` STRING NOT NULL,
   facility_id STRING NOT NULL,
   ts TIMESTAMP(3) NOT NULL,
   accel_g DOUBLE,
@@ -23,5 +26,5 @@ CREATE TABLE IF NOT EXISTS sensor_readings_scored (
   is_drill BOOLEAN NOT NULL,
   run_id STRING NOT NULL,
   WATERMARK FOR ts AS ts
-) DISTRIBUTED BY (facility_id) INTO 4 BUCKETS
+) DISTRIBUTED BY (`key`) INTO 4 BUCKETS
 WITH ('changelog.mode' = 'append', 'key.format' = 'raw', 'value.format' = 'avro-registry');

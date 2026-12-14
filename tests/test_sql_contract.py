@@ -53,10 +53,12 @@ def _has_column(columns: str, name: str) -> bool:
 
 
 def test_every_table_uses_raw_keys_and_registry_values():
-    for name, (_, options) in _tables().items():
+    for name, (columns, options) in _tables().items():
         if name in FIXED_SCHEMA:
             continue
         assert "'key.format' = 'raw'" in options, name
+        # Confluent rejects a raw key on any column name but `key` (only at deploy time, so check it here).
+        assert _has_column(columns, "key"), name
         assert "'value.format' = 'avro-registry'" in options, name
 
 
@@ -342,9 +344,8 @@ def test_scored_readings_table_is_append_only_keyed_by_facility_with_the_contrac
     # Append-only is what the sensor-hazards OVER needs; an upsert key would make the input a retract stream.
     assert "PRIMARY KEY" not in columns
     assert "'changelog.mode' = 'append'" in options
-    assert "DISTRIBUTED BY (facility_id)" in (SQL_DIR / "29-table-sensor-readings-scored.sql").read_text(
-        encoding="utf-8"
-    )
+    # `key` carries facility_id (a raw key must be named `key`); facility_id stays a column of its own.
+    assert "DISTRIBUTED BY (`key`)" in (SQL_DIR / "29-table-sensor-readings-scored.sql").read_text(encoding="utf-8")
     # The reading's own clock drives the OVER, not the Kafka record time.
     assert re.search(r"ts\s+TIMESTAMP\(3\)\s+NOT NULL", columns)
     assert re.search(r"WATERMARK FOR ts AS ts\b", columns)

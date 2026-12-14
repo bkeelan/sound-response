@@ -9,8 +9,13 @@
 -- and the flagging statement can say which one fired.
 --
 -- Warm-up: until minTrainingSize readings exist every output field is NULL, so by_ml is COALESCEd to FALSE and
--- forecast_value / upper_bound stay NULL. Starting parameters; the cloud tuning run settles them (and whether the
--- ROBUST variant fits better; it is Open Preview, so the GA function is used until then).
+-- forecast_value / upper_bound stay NULL: 24 readings, two minutes at the drill's 5 s tick.
+-- These parameters flag the drill's F-097 spike (0.13 g, under the rule) on its first reading against a ceiling near
+-- 0.04 g and leave the quiet bridges unflagged through a 40-minute drill. The bounds widen to the spike within a reading
+-- or two, so by_ml marks the onset, which is all the hazard statement needs. The robust (median-based) variant raised
+-- the same hazards with a smaller margin and is Open Preview, so this function stays.
+-- Each bridge's model outlives a drill: a later run continues it. A reading older than the watermark is dropped by the
+-- OVER, so a drill whose clock starts before the previous drill's clock ended loses those readings.
 -- No joins in this SELECT: the OVER takes the append-only source table directly.
 INSERT INTO sensor_readings_scored
 WITH scored AS (
@@ -30,6 +35,7 @@ WITH scored AS (
   FROM structure_telemetry
 )
 SELECT
+  facility_id AS `key`,
   facility_id,
   ts,
   accel_g,
