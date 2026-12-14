@@ -146,7 +146,7 @@ EXEMPT_COLUMNS = {
     # Simulated world state, not events: the data model gives them neither column.
     **{
         t: ({"source", "is_drill"}, "simulated world state, not an event stream")
-        for t in ("facilities", "crews", "crew_telemetry", "shelter_inventory", "structure_telemetry")
+        for t in ("facilities", "crews", "crew_telemetry", "shelter_inventory")
     },
 }
 ANY_CREATE = re.compile(

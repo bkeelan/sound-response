@@ -106,6 +106,32 @@ def test_two_runs_share_no_hazard_key(tmp_path):
     assert all(k.startswith("DRILL-") for k in keys[0] | keys[1])
 
 
+def test_telemetry_rows_carry_source_is_drill_and_run_id(out):
+    values = [r["value"] for r in rows(out, "structure_telemetry")]
+    assert {(v["source"], v["is_drill"], v["run_id"]) for v in values} == {("SIMULATED", True, "20260115T1800")}
+
+
+def test_sensor_event_id_literal():
+    # The Flink statement that raises sensor anomalies builds this same string; the format is shared by contract.
+    assert drill.sensor_event_id("20260115T1800", "F-097") == "DRILL-SENSOR-20260115T1800-F-097"
+
+
+def test_drill_ends_each_spiked_bridge_with_an_expired_sensor_row(out):
+    sensor = {r["key"]: r["value"] for r in rows(out, "hazard_events") if r["value"]["kind"] == "SENSOR"}
+    spiked = {r["key"] for r in rows(out, "structure_telemetry") if r["value"]["accel_g"] > 0.2}
+    assert set(sensor) == {drill.sensor_event_id("20260115T1800", f) for f in spiked}
+    for key, v in sensor.items():
+        assert v["facility_id"] == key.removeprefix("DRILL-SENSOR-20260115T1800-")
+        assert (v["severity"], v["source"], v["is_drill"]) == ("EXPIRED", "SIMULATED", True)
+        assert seconds(v["occurred_at"]) == 2400
+        assert v["headline"].startswith("DRILL:")
+
+
+def test_reset_reaches_sensor_rows(out):
+    keys = json.loads((out / "drill.keys").read_text(encoding="utf-8"))["hazard_events"]
+    assert drill.sensor_event_id("20260115T1800", "F-065") in keys
+
+
 def test_shelter_s02_drains_to_zero_by_sixteen_minutes(out):
     s02 = [r["value"] for r in rows(out, "shelter_inventory") if r["key"] == "S-02"]
     first_zero = min(seconds(v["as_of"]) for v in s02 if v["available_spaces"] == 0)

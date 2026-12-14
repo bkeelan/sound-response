@@ -44,6 +44,7 @@ SCHEMAS = {
         _field("nws_zones", {"type": "array", "items": "string"}),
         _field("headline", "string"),
         _field("expires_at", TS),
+        _field("facility_id", "string"),
     ),
     "facilities": _schema(
         "facilities",
@@ -90,6 +91,9 @@ SCHEMAS = {
         _field("ts", TS),
         _field("accel_g", "double"),
         _field("tilt_mrad", "double"),
+        _field("source", "string", False),
+        _field("is_drill", "boolean", False),
+        _field("run_id", "string", False),
     ),
     # Written by the console (POST /api/decisions), not the drill; kept here so every producer shares one schema source.
     "decisions": _schema(

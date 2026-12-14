@@ -95,6 +95,13 @@ def event_id(spec: dict, start: datetime) -> str:
     return f"{spec['event_id']}-{run_id(start)}"
 
 
+def sensor_event_id(run: str, facility_id: str) -> str:
+    """Hazard key of one bridge's sensor anomaly in one run. The drill ends it with an EXPIRED row under this id, and
+    the Flink statement that raises the anomaly builds the same string (pinned in tests/test_drill.py); change both
+    together."""
+    return f"DRILL-SENSOR-{run}-{facility_id}"
+
+
 def parse_utc(value: str) -> datetime:
     moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
     return moment.replace(tzinfo=timezone.utc) if moment.tzinfo is None else moment.astimezone(timezone.utc)
@@ -196,6 +203,27 @@ def bridge_accel(f: dict, t_s: int, spiked: dict, rng: random.Random) -> tuple[f
     return round(base, 4), round(tilt, 4)
 
 
+def sensor_expiry_row(facility: dict, start: datetime) -> dict:
+    """Ends a bridge's sensor anomaly. The anomaly row itself comes from Flink; the drill only writes the ending, as
+    it does for its own hazards, because EXPIRED rows are how a hazard stops driving exposure."""
+    at = start + timedelta(seconds=END_S)
+    return dict(
+        occurred_at=at,
+        kind="SENSOR",
+        source=SOURCE,
+        is_drill=True,
+        lat=facility["lat"],
+        lon=facility["lon"],
+        magnitude=None,
+        depth_km=None,
+        severity="EXPIRED",
+        nws_zones=None,
+        headline=f"DRILL: ended. Simulated sensor anomaly at {facility['name']}",
+        expires_at=at,
+        facility_id=facility["facility_id"],
+    )
+
+
 def hazard_row(spec: dict, start: datetime, kind: str, expired: bool) -> dict:
     at = start + timedelta(seconds=END_S if expired else spec["at_s"])
     if kind == "QUAKE":
@@ -217,6 +245,7 @@ def hazard_row(spec: dict, start: datetime, kind: str, expired: bool) -> dict:
         nws_zones=spec["zones"],
         headline=headline,
         expires_at=start + timedelta(seconds=END_S),
+        facility_id=None,
         **extra,
     )
 
@@ -619,13 +648,15 @@ def build_events(
         f["facility_id"]: _rng(seed, "peak", f["facility_id"]).uniform(0.4, 0.6)
         for f in high_facilities(bridges, first)
     }
+    run = run_id(start)
     sensor_rng = {f["facility_id"]: _rng(seed, "bridge", f["facility_id"]) for f in bridges}
 
     for t_s in range(0, limit_s + 1, TICK_S):
         at = start + timedelta(seconds=t_s)
         for f in bridges:
             accel, tilt = bridge_accel(f, t_s, peaks, sensor_rng[f["facility_id"]])
-            events.append((at, "structure_telemetry", f["facility_id"], dict(ts=at, accel_g=accel, tilt_mrad=tilt)))
+            reading = dict(ts=at, accel_g=accel, tilt_mrad=tilt, source=SOURCE, is_drill=True, run_id=run)
+            events.append((at, "structure_telemetry", f["facility_id"], reading))
         if t_s and t_s % SHELTER_TICK_S == 0:
             for s in shelters:
                 events.append((at, "shelter_inventory", s["shelter_id"], _shelter_record(s, t_s, at, seed, walk)))
@@ -650,6 +681,17 @@ def build_events(
                     hazard_row(spec, start, kind, True),
                 )
             )
+    if END_S <= limit_s:
+        for f in bridges:
+            if f["facility_id"] in peaks:
+                events.append(
+                    (
+                        start + timedelta(seconds=END_S),
+                        "hazard_events",
+                        sensor_event_id(run, f["facility_id"]),
+                        sensor_expiry_row(f, start),
+                    )
+                )
     if auto_accept:
         _auto_accept(events, crews, facilities, start, seed, limit_s)
     events.sort(key=lambda e: e[0])  # stable: seed first, then insertion order within a timestamp
