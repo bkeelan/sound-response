@@ -116,7 +116,7 @@ def test_derived_columns_listed_in_the_model_exist_in_sql():
 
 def test_exposure_constant_and_earth_radius_match_scripts_exposure():
     sql = (SQL_DIR / "31-facility-exposure.sql").read_text(encoding="utf-8")
-    sql_constants = set(re.findall(r"0\.5 \* magnitude - ([\d.]+)", sql))
+    sql_constants = set(re.findall(r"0\.5 \* (?:q\.)?magnitude - ([\d.]+)", _code(sql)))  # comments keep the old number
     py_constant = re.search(
         r"0\.5 \* magnitude - ([\d.]+)", (ROOT / "scripts" / "exposure.py").read_text(encoding="utf-8")
     )
@@ -139,6 +139,49 @@ def test_facility_exposure_has_a_low_sensor_branch_reading_uncommitted():
     # FALSE AS is_drill would compile and hide a drill.
     assert "SELECT l.event_id, f.`key` AS facility_id, l.kind, l.source, l.is_drill, l.exposed_at, l.expires_at" in flat
     assert "SELECT event_id, facility_id, kind, source, is_drill, CAST(NULL AS DOUBLE) AS distance_km" in flat
+
+
+def _quake_branch_of_candidates() -> str:
+    code = _code((SQL_DIR / "31-facility-exposure.sql").read_text(encoding="utf-8"))
+    body = re.search(r"\bcandidates AS \((.*)\)\s*SELECT\s+CONCAT", code, re.S).group(1)
+    return " ".join(_branches(body)[0].split())
+
+
+def _code_flat() -> str:
+    return " ".join(_code((SQL_DIR / "31-facility-exposure.sql").read_text(encoding="utf-8")).split())
+
+
+def test_sensor_raise_window_and_is_drill_join_match_scripts_exposure():
+    raised = re.search(r"raised AS \((.*?)\), candidates AS", _code_flat()).group(1).strip()
+    before, after = exposure.SENSOR_WINDOW_MIN
+    window = f"BETWEEN q.occurred_at - INTERVAL '{before}' MINUTE AND q.occurred_at + INTERVAL '{after}' MINUTE"
+    assert f"s.occurred_at {window}" in raised
+    assert "JOIN sensed s ON s.facility_id = q.facility_id AND s.is_drill = q.is_drill AND" in raised
+    assert raised.endswith("GROUP BY q.event_id, q.facility_id")  # one row per pair: the quake branch cannot fan out
+
+
+def test_sensor_raise_sits_only_in_the_quake_branchs_non_high_arm_after_the_radius_filter():
+    sql = _code_flat()
+    quake = _quake_branch_of_candidates()
+    assert quake.count("r.event_id IS NOT NULL") == 1
+    assert "LEFT JOIN raised r ON r.event_id = q.event_id AND r.facility_id = q.facility_id" in quake
+    assert sql.count("sensed") == 2 and sql.count("raised") == 2  # each CTE and its one use: no other branch
+    arms = (
+        "WHEN q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55) / 2 THEN 'HIGH' "
+        "WHEN r.event_id IS NOT NULL THEN 'HIGH' ELSE 'LOW' END"
+    )
+    assert arms in quake
+    assert quake.endswith("WHERE q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55)")  # radius filter bounds the raise
+    assert "LEFT JOIN ended e ON l.event_id = e.event_id WHERE l.kind = 'SENSOR'" in sql
+    assert (
+        "AND e.event_id IS NULL ), quake_distance AS" in sql
+    )  # an ended sensor stops raising; sensed is not aggregated
+
+
+def test_quake_branch_takes_source_and_is_drill_from_the_quake_row():
+    flat = _quake_branch_of_candidates()
+    assert "q.event_id, q.facility_id, q.kind, q.source, q.is_drill, q.distance_km" in flat
+    assert "s.source" not in flat and "r.is_drill" not in flat  # the sensed side only matches, never labels
 
 
 def test_lightning_newest_first_matches_terraform_outputs():
