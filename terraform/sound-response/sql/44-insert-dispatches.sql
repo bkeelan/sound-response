@@ -12,6 +12,11 @@
 -- Patterns are pasted as their own string literals: Flink SQL does not treat backslash as an escape, so the text
 -- between the quotes is the regex. No CONCAT may assemble them: the test can only see whole literals.
 --
+-- The task's sensor= part appears only on a card a bridge sensor raised (detail, from 31) and is appended as a CASE
+-- because CONCAT returns NULL if any argument is NULL. It states the reading; it does not claim the sensor detected or
+-- foretold anything, and the agent is asked to quote it, not to confirm it. The CREATE AGENT prompt (42) is unchanged
+-- on purpose: changing it needs a DROP AGENT.
+--
 -- Guards (the CASE in WHERE):
 --   is_drill = true  -> the line must open with `DRILL:` (a reply the model forgot to label is dropped);
 --   is_drill = false -> the word drill must not appear on the line at all (a mislabelled real-event reply is dropped).
@@ -31,7 +36,7 @@
 INSERT INTO dispatches
 WITH fresh AS (
   SELECT `key`, facility_id, event_id, `type`, lat, lon, criticality, occupancy, source, is_drill, impacted_at,
-    candidates
+    candidates, detail
   FROM dispatch_requests
 ),
 asked AS (
@@ -50,6 +55,10 @@ asked AS (
       '; event_id=', f.event_id,
       '; is_drill=', CASE WHEN f.is_drill THEN 'true' ELSE 'false' END,
       '; candidates=', COALESCE(f.candidates, ''),
+      CASE WHEN f.detail IS NOT NULL
+        THEN CONCAT('; sensor=', f.detail, '. WHY quotes this reading and its stated limit')
+        ELSE ''
+      END,
       '; shelters_query=SELECT * FROM `shelter_inventory` ORDER BY as_of DESC LIMIT 60'
     ),
     f.`key`,

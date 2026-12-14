@@ -35,6 +35,12 @@
 --   twice however many sensors match (a later drill's sensor on the same bridge, say). Not a per-facility
 --   MIN/MAX span of occurred_at: a bridge with sensors before and after the window but none inside would overlap
 --   it and be raised wrongly. Not an EXISTS predicate: inside a CASE, Flink's subquery rewrite is less certain.
+-- Detail. `detail` is the raising sensor's headline, set only on a quake pair that a sensor raised (the non-HIGH arm);
+-- every other row is NULL, a pair inside half the radius included, because the sensor did not make that card. It is
+-- carried down to the agent's task (32 -> 43 -> 44) because the reading cannot be fetched at card time: 44's input must
+-- be append-only and dispatch_requests keeps only each key's first version, so a later join would freeze a version
+-- without it. `raised` takes MIN(headline) to stay one row per pair; when several live sensors match, which headline
+-- wins is arbitrary but stable, and any of them is a true reading of that bridge in the window.
 -- Distance is haversine on a 6371.0088 km sphere (the same radius as scripts/exposure.py).
 --
 -- Expiry. An event ends with a later hazard_events row whose severity is 'EXPIRED'. That row carries no
@@ -75,6 +81,7 @@ CREATE OR ALTER MATERIALIZED TABLE facility_exposure (
   exposure STRING,
   exposed_at TIMESTAMP(3),
   expires_at TIMESTAMP(3),
+  detail STRING,
   PRIMARY KEY (`key`) NOT ENFORCED
 ) DISTRIBUTED BY (`key`) INTO 1 BUCKETS
 WITH (
@@ -95,6 +102,7 @@ WITH live AS (
     lon,
     magnitude,
     severity,
+    headline,
     nws_zones,
     facility_id,
     CAST(`$rowtime` AS TIMESTAMP(3)) AS exposed_at,
@@ -126,7 +134,7 @@ ended AS (
   WHERE severity = 'EXPIRED'
 ),
 sensed AS (
-  SELECT l.event_id, l.facility_id, l.is_drill, l.occurred_at
+  SELECT l.event_id, l.facility_id, l.is_drill, l.occurred_at, l.headline
   FROM live l
   LEFT JOIN ended e ON l.event_id = e.event_id
   WHERE l.kind = 'SENSOR' AND l.facility_id IS NOT NULL AND e.event_id IS NULL
@@ -151,7 +159,7 @@ quake_distance AS (
   WHERE l.kind = 'QUAKE'
 ),
 raised AS (
-  SELECT q.event_id, q.facility_id
+  SELECT q.event_id, q.facility_id, MIN(s.headline) AS detail
   FROM quake_distance q
   JOIN sensed s
     ON s.facility_id = q.facility_id
@@ -166,7 +174,8 @@ candidates AS (
       WHEN q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55) / 2 THEN 'HIGH'
       WHEN r.event_id IS NOT NULL THEN 'HIGH'
       ELSE 'LOW'
-    END AS base_exposure
+    END AS base_exposure,
+    CASE WHEN q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55) / 2 THEN CAST(NULL AS STRING) ELSE r.detail END AS detail
   FROM quake_distance q
   LEFT JOIN raised r ON r.event_id = q.event_id AND r.facility_id = q.facility_id
   WHERE q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55)
@@ -174,7 +183,8 @@ candidates AS (
   SELECT
     l.event_id, f.`key` AS facility_id, l.kind, l.source, l.is_drill,
     CAST(NULL AS DOUBLE) AS distance_km, l.exposed_at, l.expires_at,
-    CASE WHEN l.severity IN ('Extreme', 'Severe') THEN 'HIGH' ELSE 'LOW' END AS base_exposure
+    CASE WHEN l.severity IN ('Extreme', 'Severe') THEN 'HIGH' ELSE 'LOW' END AS base_exposure,
+    CAST(NULL AS STRING) AS detail
   FROM alerts l
   CROSS JOIN UNNEST(l.nws_zones) AS z(zone)
   JOIN facilities f ON f.nws_zone = z.zone
@@ -182,7 +192,8 @@ candidates AS (
   SELECT
     event_id, facility_id, kind, source, is_drill,
     CAST(NULL AS DOUBLE) AS distance_km, exposed_at, expires_at,
-    CAST('LOW' AS STRING) AS base_exposure
+    CAST('LOW' AS STRING) AS base_exposure,
+    CAST(NULL AS STRING) AS detail
   FROM sensors
 )
 SELECT
@@ -195,6 +206,7 @@ SELECT
   c.distance_km,
   CASE WHEN e.event_id IS NOT NULL THEN 'NONE' ELSE c.base_exposure END AS exposure,
   c.exposed_at,
-  c.expires_at
+  c.expires_at,
+  c.detail
 FROM candidates c
 LEFT JOIN ended e ON c.event_id = e.event_id;

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS dispatch_requests (
   is_drill BOOLEAN NOT NULL,
   impacted_at TIMESTAMP(3),
   candidates STRING,
-  candidate_count BIGINT
+  candidate_count BIGINT,
+  detail STRING
 ) DISTRIBUTED BY (`key`) INTO 1 BUCKETS
 WITH ('changelog.mode' = 'append', 'key.format' = 'raw', 'value.format' = 'avro-registry');

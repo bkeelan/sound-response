@@ -106,7 +106,7 @@ def test_every_derived_table_in_sql_is_a_model_table_with_drill_columns():
 
 def test_derived_columns_listed_in_the_model_exist_in_sql():
     section = MODEL.split("## Derived tables (Flink)", 1)[1].split("\n## ", 1)[0]
-    for name in ("facility_exposure", "facility_state", "zone_impact"):
+    for name in ("facility_exposure", "facility_state", "zone_impact", "impacted_facilities", "dispatch_candidates"):
         row = next(line for line in section.splitlines() if line.startswith(f"| `{name}` |"))
         for column in re.findall(r"`(\w+)`", row.split("|")[4]):
             if column in ("NONE", "LOW", "HIGH", "OK", "WATCH"):
@@ -133,7 +133,7 @@ def test_facility_exposure_has_a_low_sensor_branch_reading_uncommitted():
     assert flat.count(hint) == 2 and flat.count("FROM hazard_events") == 2
     assert "facility_id, CAST(`$rowtime`" in flat
     assert "JOIN facilities f ON f.`key` = l.facility_id WHERE l.kind = 'SENSOR' AND l.facility_id IS NOT NULL" in flat
-    assert "CAST('LOW' AS STRING) AS base_exposure FROM sensors" in flat
+    assert "CAST('LOW' AS STRING) AS base_exposure, CAST(NULL AS STRING) AS detail FROM sensors" in flat
     assert exposure.sensor_exposure() == "LOW"
     # DRILL invariant: both projections pass the hazard row's source and is_drill through; a literal such as
     # FALSE AS is_drill would compile and hide a drill.
@@ -620,3 +620,68 @@ def test_sensor_hazard_id_expression_is_the_drills_id():
     assert real_prefix == "SENSOR-"
     expected = f"CASE WHEN is_drill THEN '{prefix}' ELSE '{real_prefix}' END || run_id || '-' || facility_id"
     assert _final_select(_sensor_hazards())["key"] == f"COALESCE({expected}, '')"
+
+
+# The detail column: the raising sensor's headline, carried from 31 to the agent's task in 44.
+
+
+def test_detail_is_a_nullable_string_on_every_hop_and_the_inserts_carry_it():
+    for name in ("facility_exposure", "impacted_facilities", "dispatch_candidates", "dispatch_requests"):
+        assert re.search(r"^\s*detail STRING,?\s*$", _tables()[name][0], re.M), f"{name} needs a nullable detail"
+    assert re.search(r"^\s*top_detail STRING,", _tables()["facility_state"][0], re.M)
+    flat = lambda name: " ".join(_code((SQL_DIR / name).read_text(encoding="utf-8")).split())  # noqa: E731
+    assert flat("31-facility-exposure.sql").endswith(
+        "c.expires_at, c.detail FROM candidates c LEFT JOIN ended e ON c.event_id = e.event_id;"
+    )
+    assert "NULLIF(SPLIT_INDEX(w.top, '|', 4), '') AS top_detail" in flat("32-facility-state.sql")
+    assert "MAX(top_detail) AS detail FROM TO_CHANGELOG" in flat("43-insert-impacted-facilities.sql")
+    assert "r.candidates, r.candidate_count, i.detail FROM impacted_facilities" in flat(
+        "43-insert-dispatch-candidates.sql"
+    )
+    assert "candidates, candidate_count, detail FROM TO_CHANGELOG" in flat("43-insert-dispatch-requests.sql")
+    assert "candidates, detail FROM dispatch_requests" in flat("44-insert-dispatches.sql")
+
+
+def test_facility_state_packs_detail_as_the_fifth_field_of_the_top_exposure():
+    flat = _code((SQL_DIR / "32-facility-state.sql").read_text(encoding="utf-8"))
+    flat = " ".join(flat.split())
+    tail = "event_id, COALESCE(kind, ''), source, COALESCE(detail, ''))"
+    # A HIGH carrying a detail outranks a plain HIGH, or a weather HIGH with a higher-sorting id would win the MAX,
+    # top_detail would be NULL and the card would freeze without the reading.
+    assert f"WHEN 'HIGH' THEN CONCAT_WS('|', CASE WHEN detail IS NOT NULL THEN '3' ELSE '2' END, {tail}" in flat
+    assert f"WHEN 'LOW' THEN CONCAT_WS('|', '1', {tail}" in flat
+    assert "SPLIT_INDEX(w.top, '|', 0) IN ('2', '3') THEN 'HIGH'" in flat
+    assert "SPLIT_INDEX(w.top, '|', 0) = '1' AND f.criticality = 1 THEN 'HIGH'" in flat
+    # String order, as MAX compares: the raised pair beats a competing HIGH whose event id sorts higher.
+    raised = "|".join(("3", "DRILL-QUAKE-1", "QUAKE", "SIMULATED", "Bridge sensor anomaly"))
+    weather = "|".join(("2", "urn:oid:zzz", "WEATHER_ALERT", "SIMULATED", ""))
+    assert max(raised, weather) == raised
+
+
+def test_only_the_sensor_raised_quake_arm_sets_detail():
+    quake = _quake_branch_of_candidates()
+    assert (
+        "CASE WHEN q.distance_km < POWER(10, 0.5 * q.magnitude - 1.55) / 2 THEN CAST(NULL AS STRING) "
+        "ELSE r.detail END AS detail"
+    ) in quake
+    code = _code((SQL_DIR / "31-facility-exposure.sql").read_text(encoding="utf-8"))
+    branches = _branches(re.search(r"\bcandidates AS \((.*)\)\s*SELECT\s+CONCAT", code, re.S).group(1))
+    other = " ".join(" ".join(branches[1:]).split())
+    assert other.count("CAST(NULL AS STRING) AS detail") == 2  # weather and SENSOR branches
+    assert "r.detail" not in other
+    raised = re.search(r"raised AS \((.*?)\), candidates AS", _code_flat()).group(1)
+    assert raised.strip().startswith("SELECT q.event_id, q.facility_id, MIN(s.headline) AS detail")
+
+
+def test_dispatch_task_quotes_the_sensor_reading_only_when_there_is_one():
+    sql = " ".join(_code((SQL_DIR / "44-insert-dispatches.sql").read_text(encoding="utf-8")).split())
+    literal = (
+        "CASE WHEN f.detail IS NOT NULL THEN CONCAT('; sensor=', f.detail, "
+        "'. WHY quotes this reading and its stated limit') ELSE '' END"
+    )
+    assert literal in sql
+    assert "'; is_drill=', CASE WHEN f.is_drill THEN 'true' ELSE 'false' END" in sql
+    # No forecasting or detection claim, and the agent is never credited with confirming the reading.
+    task = sql.lower().split("lateral table(ai_run_agent(")[1].split("'dispatch_agent_log'")[0]
+    for phrase in ("predict", "early warning", "before the earthquake", "dispatched", "confirm", "detected"):
+        assert phrase not in task, phrase
