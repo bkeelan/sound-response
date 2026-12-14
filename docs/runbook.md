@@ -146,7 +146,7 @@ Use `--speed 1` (the default) for anything you measure. At `--speed 60` the whol
 
 Stored risk values are OK, WATCH and HIGH; the console shows them as Normal, Elevated and High ([data model](data-model.md#derived-tables-flink)).
 
-These are facility risk counts from `facility_state` and the zone rows from `zone_impact`, for the default seed (42). The T+3, T+10 and T+40 risk counts were observed in the 2026-12-11 cloud drill and matched an offline computation exactly; the 2026-12-12 drill saw the same 23 HIGH at the first quake and a peak of 27. The 0:00 to 3:00 and 15:30 rows are computed offline. Allow a minute or two after each beat for Flink's commit and Lightning to catch up.
+These are facility risk counts from `facility_state` and the zone rows from `zone_impact`, for the default seed (42). The T+3, T+10 and T+40 risk counts were observed in the 2026-12-11 cloud drill and matched an offline computation exactly; the 2026-12-12 drill saw 23 HIGH at the first quake and a peak of 27, before the bridge sensor was in the drill. The 2026-12-14 drill, with the Driftwood Bridge sensor, saw 24 HIGH at the first quake and a peak of 28 (the table below). The 0:00 to 3:00 and 15:30 rows are computed offline. Allow a minute or two after each beat for Flink's commit and Lightning to catch up.
 
 The agent rows are from the 2026-12-12 cloud drill (first quake 20:45:04 UTC, aftershock 20:52:04). A facility turned HIGH 1.8 s after the first quake and 2.8 s after the aftershock ("about 2 to 3 seconds"). A zone's situation report was written 1 min 36 s to 1 min 39 s after the first quake (WAZ317's second report 2 min 41 s after the aftershock). A card was written 2 min 32 s to 6 min 5 s after its facility turned HIGH for the first quake (median 4 min 44 s, 23 cards) and 3 min 36 s to 4 min 7 s for the second (median 3 min 52 s, 5 cards). The re-planned cards came 1 min 35 s to 1 min 50 s after `shelter_inventory.as_of` showed S-02 full (20:57:34 UTC, the first row with 0 spaces), which is the drill's scripted fill at T+15:30, "under two minutes". The console shows each of these up to a minute later, at Lightning's next commit. The final `dispatches` table held 62 rows: 56 OFFERED and 6 SUPERSEDED.
 
@@ -155,19 +155,19 @@ Which facilities a re-plan touches depends on which shelters the agent chose, so
 | T+ | Beat | HIGH | WATCH | OK | Zones (HIGH / WATCH / people exposed) | Drill banner |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0:00 to 3:00 | seeded, no quake yet (empty before T+0 unless you ran `--seed-only`) | 0 | 0 | 120 | all 0 / 0 / 0 | off |
-| 3:00 | M6.1 near Tacoma | 23 | 37 | 60 | WAZ316 18 / 21 / 4574, WAZ309 4 / 9 / 2017, WAZ317 1 / 7 / 2586, other five 0 / 0 / 0 | on |
+| 3:00 | M6.1 near Tacoma | 24 | 36 | 60 | WAZ316 18 / 21 / 4574, WAZ309 5 / 8 / 2017, WAZ317 1 / 7 / 2586, other five 0 / 0 / 0 | on |
 | about 5:30 to 9:10 | cards for the 23 T+3 facilities (46 crew options), each labelled DRILL | unchanged | | | | on |
 | about 4:35 to 4:38 | situation reports, one per zone with High facilities: WAZ316 (18 High), WAZ309 (4) and WAZ317 (1), each starting `DRILL:` | unchanged | | | | on |
-| 10:00 | M5.4 near Olympia | 27 | 38 | 55 | WAZ317 5 / 8 / 3950, others as at 3:00 | on |
+| 10:00 | M5.4 near Olympia | 28 | 37 | 55 | WAZ317 5 / 8 / 3950, others as at 3:00 | on |
 | about 12:40 | WAZ317's report is rewritten for 5 High | unchanged | | | | on |
 | about 13:40 to 14:10 | cards for 5 facilities whose top event is now the M5.4 (10 options; F-080 gets its second card) | unchanged | | | | on |
 | 15:30 | shelter S-02 reaches 0 spaces | unchanged | | | WAZ316 `shelter_spaces` drops | on |
 | about 17:00 to 17:20 | the cards that sent people to S-02 are re-planned: 3 facilities, 6 options SUPERSEDED, replaced by `#R1` cards on other shelters | unchanged | | | | on |
 | 40:00 | both quakes expire (the facilities return to OK about 30 s later) | 0 | 0 | 120 | all 0 / 0 / 0 | off |
 
-The counts include both risk rules. At T+3 there are 23 HIGH: 14 facilities have HIGH exposure (three of them bridges), and 9 Critical (priority 1) facilities have only LOW exposure but are still HIGH. That rule lives in [`terraform/sound-response/sql/32-facility-state.sql`](../terraform/sound-response/sql/32-facility-state.sql). Exposure alone gives 14, which is what `tests/test_facilities.py` counts.
+The counts include both risk rules. At T+3 there are 24 HIGH: 14 facilities have HIGH exposure (three of them bridges), 9 Critical (priority 1) facilities have only LOW exposure but are still HIGH, and the outer-ring bridge F-097 (Driftwood Bridge) is HIGH because its own sensor reading was flagged. That rule lives in [`terraform/sound-response/sql/32-facility-state.sql`](../terraform/sound-response/sql/32-facility-state.sql). Distance alone gives 14, which is what `tests/test_facilities.py` counts.
 
-HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093. At T+10 add F-078, F-079, F-082, F-083.
+HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093, F-097. At T+10 add F-078, F-079, F-082, F-083. These ids and counts are from the 2026-12-14 recording; the 2026-12-12 drill had the same ids without F-097.
 
 Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from the first quake's event id to the second's. Event ids end in the run id, the drill start to the second in UTC (`DRILL-QUAKE-1-20260115T180000`), so a second drill on the same deployment gets its own rows and cards.
 
