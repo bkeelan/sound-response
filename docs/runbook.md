@@ -71,15 +71,15 @@ uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agent
 Deploy prints the cost reminder and applies `terraform/core` (environment, Standard cluster, Flink compute pool capped at 20 CFU (a CFU is Confluent's unit of Flink compute), service accounts, keys). It saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection to the Real-Time Context Engine (RTCE), which the agent's tool uses. Then it applies `terraform/sound-response` from [main.tf](../terraform/sound-response/main.tf):
 
 - the eight source tables and the hazard normalizer (sql/20 to 30);
-- facility exposure, facility state and zone impact (sql/31 to 33);
-- ten Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
+- scored bridge sensor readings (sql/29), facility exposure, facility state and zone impact (sql/31 to 33);
+- eleven Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `sensor_readings_scored`, `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
 - the dispatch agent: model, MCP tool, agent log and `CREATE AGENT` (sql/40 to 42), the crew ranking and request tables (sql/43) and the statement that calls the agent (sql/44);
 - the shelter-full re-plan (sql/45 to 47);
 - the situation-report agent: `CREATE AGENT`, the `sitrep_triggers` and `sitrep_requests` tables, `sitreps` and the statement that calls the agent (sql/48 and 49), independent of the dispatch pipeline.
 
-Flink runs 37 statements in all (28 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
+Flink runs 39 statements in all (30 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
 
-Expect seventeen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
+Expect eighteen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
 
 A good result is: `All deployments completed successfully` and `Flink connection 'rtce-connection' reaches RTCE`.
 
@@ -100,7 +100,7 @@ Rerunning deploy from the checkout that made the environment is an update, never
 uv run status
 ```
 
-Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 10/10 ACTIVE. Before the 2026-12-12 drill it showed 11 running, 26 completed and 0 failed statements (37 in all), and nothing PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
+Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 11/11 ACTIVE. Before the 2026-12-12 drill, and before the two sensor statements were added, it showed 11 running, 26 completed and 0 failed statements (37 in all, 39 with the sensor ones), and nothing PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
 
 ## 3. Start the feeds
 

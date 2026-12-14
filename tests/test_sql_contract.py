@@ -294,7 +294,10 @@ def test_sitreps_is_served_without_touching_the_dispatch_lightning_resource():
     # still reaches the served_topics output through lightning_topics.
     assert re.search(r'resource "confluent_rtce_topic" "served" \{\s*for_each = local\.pipeline_lightning_topics', main)
     assert re.search(r'resource "confluent_rtce_topic" "sitreps" \{\s*for_each = local\.sitrep_lightning_topics', main)
-    assert "lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics)" in main
+    assert (
+        "lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics, "
+        "local.sensor_lightning_topics)" in main
+    )
     description = re.search(r'^\s+sitreps = "([^"]*)"', main, re.M).group(1)
     assert len(description) <= 256
     # No existing resource may wait on a sitrep resource: a sitrep failure must not block the dispatch pipeline.
@@ -311,3 +314,153 @@ def test_every_sql_file_holds_one_statement_with_a_sound_statement_name():
     for path in sorted(SQL_DIR.glob("4[5-9]-*.sql")):
         block = re.search(rf'statement_name\s*=\s*"([^"]+)"\s*\n\s*statement\s*=\s*file\("[^"]*/{path.name}"\)', main)
         assert block and block.group(1).startswith("sound-"), path.name
+
+
+# --- Scored sensor readings (sql/29) ----------------------------------------------------------------------
+SCORED_COLUMNS = (
+    "facility_id",
+    "ts",
+    "accel_g",
+    "forecast_value",
+    "upper_bound",
+    "by_ml",
+    "by_rule",
+    "source",
+    "is_drill",
+    "run_id",
+)
+
+
+def _main_tf() -> str:
+    return (ROOT / "terraform" / "sound-response" / "main.tf").read_text(encoding="utf-8")
+
+
+def test_scored_readings_table_is_append_only_keyed_by_facility_with_the_contract_columns():
+    columns, options = _tables()["sensor_readings_scored"]
+    for column in SCORED_COLUMNS:
+        assert _has_column(columns, column), column
+    # Append-only is what the sensor-hazards OVER needs; an upsert key would make the input a retract stream.
+    assert "PRIMARY KEY" not in columns
+    assert "'changelog.mode' = 'append'" in options
+    assert "DISTRIBUTED BY (facility_id)" in (SQL_DIR / "29-table-sensor-readings-scored.sql").read_text(
+        encoding="utf-8"
+    )
+    # The reading's own clock drives the OVER, not the Kafka record time.
+    assert re.search(r"ts\s+TIMESTAMP\(3\)\s+NOT NULL", columns)
+    assert re.search(r"WATERMARK FOR ts AS ts\b", columns)
+    assert re.search(r"source\s+STRING\s+NOT NULL", columns) and re.search(r"is_drill\s+BOOLEAN\s+NOT NULL", columns)
+
+
+def test_scoring_statement_uses_the_ml_function_with_its_starting_parameters():
+    sql = _code((SQL_DIR / "29-insert-sensor-readings-scored.sql").read_text(encoding="utf-8"))
+    assert "INSERT INTO sensor_readings_scored" in sql and "FROM structure_telemetry" in sql
+    assert "ML_DETECT_ANOMALIES(accel_g, ts" in sql and "ROBUST" not in sql
+    for name, value in (
+        ("minTrainingSize", "24"),
+        ("maxTrainingSize", "120"),
+        ("confidencePercentage", "99.9"),
+        ("enableStl", "FALSE"),
+    ):
+        assert f"'{name}' VALUE {value}" in sql, name
+    assert "OVER (PARTITION BY `key` ORDER BY ts RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)" in sql
+    # Upward only (a drop after a spike is not a hazard), NULL during warm-up becomes FALSE, rule backstop at 0.2 g.
+    assert "COALESCE(r.is_anomaly AND r.actual_value > r.upper_bound, FALSE) AS by_ml" in sql
+    assert "COALESCE(accel_g > 0.2, FALSE) AS by_rule" in sql
+    insert_columns = _output_columns(_branches(_split_statements(sql)[0])[0])
+    assert set(SCORED_COLUMNS) <= insert_columns
+
+
+def test_scored_readings_wait_60_seconds_and_are_served_but_not_newest_first():
+    main = _main_tf()
+    assert "sensor_readings_scored" not in setup_rtce.NEWEST_FIRST
+    outputs = (ROOT / "terraform" / "sound-response" / "outputs.tf").read_text(encoding="utf-8")
+    assert "sensor_readings_scored" not in re.search(r'output "newest_first_topics" \{.*?\n\}', outputs, re.S).group(0)
+    sensor = re.search(r"sensor_lightning_topics = var\.enable_lightning \? \{(.*?)\n  \} : \{\}", main, re.S).group(1)
+    description = re.search(r'^\s+sensor_readings_scored\s+= "([^"]*)"', sensor, re.M).group(1)
+    assert len(description) <= 256
+    # Own Lightning resource after the table and its catalog wait; the shared `served` chain (which the dispatch
+    # INSERTs wait on) never mentions it, so a failed scoring path cannot block dispatches.
+    assert "sensor_readings_scored" not in re.search(r"pipeline_lightning_topics = .*?\n  \} : \{\}", main, re.S).group(
+        0
+    )
+    own = re.search(r'resource "confluent_rtce_topic" "sensor_readings_scored" \{.*?\n\}', main, re.S).group(0)
+    assert "for_each = local.sensor_lightning_topics" in own and "terraform_data.sensor_readings_scored_wait" in own
+    served = re.search(r'resource "confluent_rtce_topic" "served" \{.*?\n\}', main, re.S).group(0)
+    assert "sensor_readings_scored" not in served
+    wait = re.search(r'resource "terraform_data" "sensor_readings_scored_wait" \{.*?\n\}', main, re.S).group(0)
+    assert "confluent_flink_statement.sensor_readings_scored.id" in wait and "time.sleep(60)" in wait
+    for name, statement, file in (
+        ("sensor_readings_scored", "sound-table-sensor-readings-scored", "29-table-sensor-readings-scored.sql"),
+        (
+            "insert_sensor_readings_scored",
+            "sound-insert-sensor-readings-scored",
+            "29-insert-sensor-readings-scored.sql",
+        ),
+    ):
+        block = re.search(rf'resource "confluent_flink_statement" "{name}" \{{.*?\n\}}', main, re.S).group(0)
+        assert f'statement_name = "{statement}"' in block
+        assert f"sql/{file}" in block
+    insert = re.search(r'resource "confluent_flink_statement" "insert_sensor_readings_scored" \{.*?\n\}', main, re.S)
+    assert "terraform_data.sensor_readings_scored_wait" in insert.group(0)
+    assert "terraform_data.catalog_wait" in insert.group(0)  # structure_telemetry must be resolvable
+
+
+def _final_select(statement: str) -> dict[str, str]:
+    """Output name -> expression of a statement's last top-level SELECT list, with a message if the shape changes."""
+    code = _code(statement)
+    masked = _mask_nested(code)
+    selects = [m.end() for m in re.finditer(r"\bSELECT\b", masked, re.I)]
+    assert selects, "no top-level SELECT found; the statement's shape changed"
+    from_at = re.search(r"\bFROM\b", masked[selects[-1] :], re.I)
+    assert from_at, "the final SELECT has no top-level FROM; the statement's shape changed"
+    start, end = selects[-1], selects[-1] + from_at.start()
+    items = {}
+    for lo, hi in _comma_spans(masked, start, end):
+        text = " ".join(code[lo:hi].split())
+        name = re.search(r"`?(\w+)`?$", text)
+        assert name, f"cannot read an output name from select item {text!r}"
+        expression = re.sub(r"\s+AS\s+`?\w+`?$", "", text) if re.search(r"\sAS\s+`?\w+`?$", text) else text
+        items[name.group(1)] = expression
+    return items
+
+
+def _comma_spans(masked: str, start: int, end: int) -> list[tuple[int, int]]:
+    cuts = [start - 1, *[i for i in range(start, end) if masked[i] == ","], end]
+    spans = [(cuts[i] + 1, cuts[i + 1]) for i in range(len(cuts) - 1)]
+    return [(lo, hi) for lo, hi in spans if masked[lo:hi].strip()]
+
+
+def test_scoring_statement_passes_the_telemetry_columns_through_unchanged():
+    sql = (SQL_DIR / "29-insert-sensor-readings-scored.sql").read_text(encoding="utf-8")
+    # DRILL invariant: source, is_drill and run_id are the reading's own, never a literal.
+    assert re.search(
+        r"SELECT\s+`key` AS facility_id,\s+ts,\s+accel_g,\s+source,\s+is_drill,\s+run_id,\s+ML_DETECT", _code(sql)
+    )
+    items = _final_select(sql)
+    for column in ("facility_id", "ts", "accel_g", "source", "is_drill", "run_id"):
+        assert items[column] == column, f"{column} must be selected unchanged, got {items[column]!r}"
+
+
+def test_no_resource_outside_the_sensor_path_references_a_sensor_resource():
+    # The anomaly model is optional to the core drill: nothing the core chain or dispatch/sitrep path deploys may wait
+    # on a sensor statement, wait or Lightning Table, so a failed model statement cannot block them.
+    blocks = re.findall(r'^resource "\w+" "(\w+)" \{.*?^\}', _main_tf(), re.S | re.M)
+    names = re.findall(r'^resource "\w+" "(\w+)" \{', _main_tf(), re.M)
+    assert len(blocks) == len(names) > 20
+    for match in re.finditer(r'^resource "\w+" "(\w+)" \{.*?^\}', _main_tf(), re.S | re.M):
+        if "sensor" not in match.group(1):
+            assert "sensor" not in match.group(0), f"{match.group(1)} references a sensor resource"
+
+
+def test_scoring_statement_sets_an_explicit_idle_timeout():
+    main = _main_tf()
+    # Documented property (docs.confluent.io/cloud/current/flink/reference/statements/set.html), default 0 ms = off;
+    # statements ignore later property changes, so it must be set at creation.
+    props = re.search(
+        r"sensor_sql_props = merge\(local\.sql_props, \{ \"sql\.tables\.scan\.idle-timeout\" = \"10 s\" \}\)", main
+    )
+    assert props
+    block = re.search(
+        r'resource "confluent_flink_statement" "insert_sensor_readings_scored" \{.*?\n\}', main, re.S
+    ).group(0)
+    assert "properties     = local.sensor_sql_props" in block
