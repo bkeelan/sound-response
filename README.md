@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** Fictional emergency operations center, facilities, crews and shelters; only the USGS and NWS feeds are real. Nothing leaves the demo; not for real emergency decisions.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animation of the Sound Response console during a DRILL: a simulated earthquake turns facilities High and zone briefings appear, the dispatch agent posts cards, clicking a zone focuses the map and its cards, a card is re-planned after shelter S-02 fills, and accepted cards and the briefings' Needs attention lines end the loop."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animation of the Sound Response console replaying the 2026-12-14 DRILL (simulated): the simulated sensor chart for Driftwood Bridge shows a reading of 0.13 g above its normal band of under 0.04 g, the bridge is raised to High, and its recommendation card for a post-earthquake inspection waits for EOC staff to accept or reject."></picture>
 
 What runs in Confluent Cloud, and what this project does with it:
 - **A plan that re-plans when a shelter fills.** When a shelter fills, Flink finds every card that still sends people there ([sql/45](terraform/sound-response/sql/45-insert-stale-dispatches.sql)) and asks the dispatch agent again. The agent reads live shelter space from Lightning Tables through the Real-Time Context Engine (MCP) and drafts a new recommendation card: under 2 minutes in the drill ([recording](#replan-recording)).
@@ -120,7 +120,7 @@ The scripted drill (seed 42, real-time speed: one drill minute per minute) seeds
 | After the main quake | What happens |
 | --- | --- |
 | 0:00 | A simulated M6.1 earthquake 12 km southwest of Tacoma. Within 2 seconds Flink marks **23 facilities High** risk, in three NWS zones. |
-| 0:00 to 2:00 | **Bridge sensor (SIMULATED).** Driftwood Bridge is 26.1 km from the quake, in its outer ring. In the 2026-12-12 recording the distance rule alone left it Elevated, with no card. In the 2026-12-14 recording its simulated sensor read 0.13 g against a normal band of under 0.04 g, so Flink raised it to **High** and one card was drafted for EOC staff. High means inspect first, not damaged. |
+| 0:00 to 2:00 | **Bridge sensor (SIMULATED).** Driftwood Bridge is 26.1 km from the quake, in its outer ring. In the 2026-12-12 recording the distance rule alone left it Elevated, with no card. In the 2026-12-14 recording its simulated sensor read 0.13 g against a normal band of under 0.04 g, so Flink raised it to **High** and one card was drafted for EOC staff. High means inspect first, not damaged. In that recording 24 facilities were High at 3 minutes after the quake (the 23 above plus Driftwood Bridge) and 28 after the aftershock. |
 | 1:36 to 1:39 | The situation-report agent drafts one situation report for each of the three zones (18, 4 and 1 High facilities), for example "DRILL: Zone WAZ316: 18 facilities at High risk; 4,574 occupants in High or Elevated facilities." The console shows them under Zone briefings, beside each zone's live counts and what still needs attention. |
 | about 2:30 to 6:05 | The dispatch agent drafts a card for each High facility, and the console shows it at the next once-a-minute Lightning commit: two crew options with ETAs, a shelter, and the agent's reason. Each agent's reply line starts with `DRILL:`, and every card and report is labelled DRILL. |
 | 7:00 | An M5.4 aftershock 8 km northeast of Olympia. **4 more facilities turn High (27 in all)**. The zone it hit goes from 1 to 5 High facilities and gets a new report 2 min 41 s later. About 4 minutes after the aftershock, the dispatch agent drafts cards for the 5 facilities whose risk now comes from it: the 4 new ones and a clinic that was already High. |
@@ -132,8 +132,11 @@ The scripted drill (seed 42, real-time speed: one drill minute per minute) seeds
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/replan-motion-dark.gif"><img src="docs/images/replan-motion.gif" alt="Offline replay of the DRILL: the pinned card for Rushing Hollow Substation sends its occupants to Umber Community Shelter (S-02); when S-02 fills the card gets a shelter full tag, then shows Re-planned with new utility crews, Spruce Community Shelter (S-01) and the agent&#39;s reason saying S-02 was excluded, with the two earlier options struck through as Withdrawn."></picture>
 
-<!-- TODO: add the Driftwood Bridge sensor still (2026-12-12 Elevated vs 2026-12-14 High) beside the console overview once the images exist. -->
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/console-overview-dark.png"><img src="docs/images/console-overview.png" alt="Dispatch console during an earthquake DRILL: map with large red High-risk markers inside two dashed DRILL quake circles, three zone briefings with Needs attention lines, and cards."></picture>
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sensor-chart-dark.png"><img src="docs/images/sensor-chart.png" width="480" alt="Sensor panel for Driftwood Bridge in a DRILL, with a SIMULATED sensor: the title reads High, bridge sensor anomaly, 0.13 g above its normal band of under 0.04 g; the chart plots the readings, the normal band and two flagged readings, the first at 20:23:20 UTC."></picture>
+
+The Driftwood Bridge sensor panel, from the console replaying the 2026-12-14 cloud drill (DRILL, SIMULATED).
 
 | Zone briefings | A recommendation card | After the shelter fills |
 | --- | --- | --- |
@@ -155,6 +158,7 @@ Measured on Confluent Cloud in a full drill at real time (seed 42, 2026-12-12; t
 | Shelter full → replacement card | 1 min 35 s to 1 min 50 s, for 3 facilities (their 6 old crew options shown as Withdrawn). The full moment is the shelter's `as_of` on the first row showing 0 spaces (20:57:34 UTC), which is the drill's scripted fill (12:30 after the main quake). |
 | EOC staff decisions | 8 Accepts recorded through the console |
 | Bridge sensor raise (2026-12-14, two drills) | Driftwood Bridge (26.1 km, outside the High radius) was High in both drills. Flink's model flagged its reading (2 and 3 flagged readings) and the 0.20 g alarm level flagged none. One card per drill, keyed to the quake, with the reason quoting 0.13 g against a normal band of under 0.04 g. The four quiet bridges raised no model flags |
+| High count (2026-12-14 recording) | 24 High at 3 minutes after the quake and 28 after the aftershock; the extra facility in each count is Driftwood Bridge (F-097) |
 | Pipeline health before the 2026-12-12 drill (`uv run status`) | 11 statements running, 26 completed, 0 failed; 10 of 10 Lightning Tables active (the sensor statements and `sensor_readings_scored` did not exist yet); none pending at the pool's cap |
 | Cloud cost of one session (2026-12-11, about 1.5 hours, one drill) | about $12 of Confluent Cloud credit |
 
