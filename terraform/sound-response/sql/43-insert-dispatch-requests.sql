@@ -7,7 +7,7 @@
 -- rows into INSERT/UPDATE pairs in the plan.
 INSERT INTO dispatch_requests
 SELECT `key`, facility_id, event_id, `type`, lat, lon, criticality, occupancy, source, is_drill, impacted_at,
-  candidates, candidate_count
+  candidates, candidate_count, detail
 FROM TO_CHANGELOG(
   input => TABLE dispatch_candidates PARTITION BY `key`
 )

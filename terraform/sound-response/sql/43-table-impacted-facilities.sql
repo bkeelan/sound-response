@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS impacted_facilities (
   source STRING NOT NULL,
   is_drill BOOLEAN NOT NULL,
   impacted_at TIMESTAMP(3),
+  detail STRING,
   PRIMARY KEY (`key`) NOT ENFORCED
 ) DISTRIBUTED BY (`key`) INTO 1 BUCKETS
 WITH ('changelog.mode' = 'upsert', 'key.format' = 'raw', 'value.format' = 'avro-registry');

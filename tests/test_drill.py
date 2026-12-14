@@ -12,6 +12,7 @@ from scripts import drill
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "drill-golden.json"
 NOW = "2026-01-15T18:00:00Z"
 START = drill.parse_utc(NOW)
+QUAKE_1, QUAKE_2 = (drill.event_id(q, START) for q in drill.QUAKES)
 ARGS = ["--drill", "--dry-run", None, "--speed", "1000", "--seed", "42", "--now", NOW]
 
 
@@ -70,7 +71,7 @@ def test_beats(out):
     by_key = {}
     for r in rows(out, "hazard_events"):
         by_key.setdefault(r["key"], []).append(r["value"])
-    q1, q2 = by_key["DRILL-QUAKE-1"], by_key["DRILL-QUAKE-2"]
+    q1, q2 = by_key[QUAKE_1], by_key[QUAKE_2]
     assert (q1[0]["magnitude"], q1[0]["depth_km"], seconds(q1[0]["occurred_at"])) == (6.1, 25.0, 180)
     assert (q2[0]["magnitude"], seconds(q2[0]["occurred_at"])) == (5.4, 600)
     for events in (q1, q2):
@@ -80,7 +81,55 @@ def test_beats(out):
         assert events[-1]["severity"] == "EXPIRED"
         assert seconds(events[-1]["occurred_at"]) == 2400
         assert len(events) == 2
-    assert "DRILL-ROAD-1" not in by_key
+    assert not [k for k in by_key if k.startswith("DRILL-ROAD-")]
+
+
+def test_run_id_is_the_start_clock_and_safe_inside_flink_keys():
+    assert drill.run_id(START) == "20260115T180000"
+    assert drill.run_id(drill.parse_utc("2026-01-15T10:07:59-08:00")) == "20260115T180759"  # UTC whatever the offset
+    assert not set(">#|") & set(drill.run_id(START))
+
+
+def test_event_ids_are_per_run_and_keep_the_drill_prefix():
+    assert QUAKE_1 == "DRILL-QUAKE-1-20260115T180000"
+    later = START + timedelta(minutes=1)
+    assert drill.event_id(drill.QUAKES[0], later) != QUAKE_1
+    assert drill.event_id(drill.ROAD, START) == "DRILL-ROAD-1-20260115T180000"
+
+
+def test_two_runs_share_no_hazard_key(tmp_path):
+    keys = [
+        {r["key"] for r in rows(run(tmp_path / str(n), "--now", now), "hazard_events")}
+        for n, now in enumerate(("2026-01-15T18:00:00Z", "2026-01-15T19:30:00Z"))
+    ]
+    assert not keys[0] & keys[1]
+    assert all(k.startswith("DRILL-") for k in keys[0] | keys[1])
+
+
+def test_telemetry_rows_carry_source_is_drill_and_run_id(out):
+    values = [r["value"] for r in rows(out, "structure_telemetry")]
+    assert {(v["source"], v["is_drill"], v["run_id"]) for v in values} == {("SIMULATED", True, "20260115T180000")}
+
+
+def test_sensor_event_id_literal():
+    # The Flink statement that raises sensor anomalies builds this same string; the format is shared by contract.
+    assert drill.sensor_event_id("20260115T180000", "F-097") == "DRILL-SENSOR-20260115T180000-F-097"
+
+
+def test_drill_ends_each_spiked_bridge_with_an_expired_sensor_row(out):
+    sensor = {r["key"]: r["value"] for r in rows(out, "hazard_events") if r["value"]["kind"] == "SENSOR"}
+    spiked = {r["key"] for r in rows(out, "structure_telemetry") if r["value"]["accel_g"] > 0.2}
+    assert set(sensor) == {drill.sensor_event_id("20260115T180000", f) for f in spiked | {"F-097"}}
+    for key, v in sensor.items():
+        assert v["facility_id"] == key.removeprefix("DRILL-SENSOR-20260115T180000-")
+        assert (v["severity"], v["source"], v["is_drill"]) == ("EXPIRED", "SIMULATED", True)
+        assert seconds(v["occurred_at"]) == 2400
+        assert v["headline"].startswith("DRILL:")
+
+
+def test_reset_reaches_sensor_rows(out):
+    keys = json.loads((out / "drill.keys").read_text(encoding="utf-8"))["hazard_events"]
+    assert {drill.sensor_event_id("20260115T180000", f) for f in ("F-065", "F-070", "F-071", "F-097")} <= set(keys)
 
 
 def test_shelter_s02_drains_to_zero_by_sixteen_minutes(out):
@@ -97,8 +146,74 @@ def test_bridges_spike_only_inside_the_window(out):
     assert all(0.01 <= g <= 0.03 for t, g in readings if t < 180 or t > 300)
     spikes = [(t, g) for t, g in readings if g > 0.03]
     assert spikes
-    assert all(180 <= t <= 300 and 0.25 <= g <= 0.6 for t, g in spikes)
-    assert len({r["key"] for r in rows(out, "structure_telemetry") if r["value"]["accel_g"] > 0.2}) == 3
+    assert all(180 <= t <= 300 for t, g in spikes)
+    inner = {r["key"] for r in rows(out, "structure_telemetry") if r["value"]["accel_g"] > drill.RULE_ACCEL_G}
+    assert inner == {"F-065", "F-070", "F-071"}
+    assert all(0.25 <= g <= 0.6 for t, g in spikes if g > drill.RULE_ACCEL_G)
+
+
+def test_outer_ring_bridge_spikes_under_the_rule_threshold(out):
+    f097 = [
+        (seconds(r["value"]["ts"]), r["value"]["accel_g"])
+        for r in rows(out, "structure_telemetry")
+        if r["key"] == "F-097"
+    ]
+    inside = [g for t, g in f097 if 180 <= t <= 300]
+    assert max(inside) < drill.RULE_ACCEL_G
+    assert max(inside) >= 0.08 and min(inside) >= 0.08
+    assert all(0.01 <= g <= 0.03 for t, g in f097 if t < 180 or t > 300)
+
+
+def test_the_only_outer_ring_bridge_for_the_drill_quake_is_f097():
+    bridges = [f for f in FACILITIES if f["type"] == "BRIDGE"]
+    assert [f["facility_id"] for f in drill.outer_ring_bridges(bridges, drill.QUAKES[0])] == ["F-097"]
+
+
+def test_short_sensor_only_run_still_ends_its_anomalies_at_its_own_end(tmp_path):
+    out = run(tmp_path, "--sensor-only", "--duration-min", "10")
+    expired = [r["value"] for r in rows(out, "hazard_events")]
+    assert len(expired) == 4
+    assert {seconds(v["occurred_at"]) for v in expired} == {600}
+    assert {v["severity"] for v in expired} == {"EXPIRED"}
+
+
+def test_reset_after_two_runs_covers_both_runs_keys(tmp_path):
+    first = run(tmp_path, "--now", "2026-01-15T18:00:00Z")
+    run(tmp_path, "--now", "2026-01-15T18:00:05Z", "--with-road")
+    assert drill.main(["--drill", "--dry-run", str(first), "--reset"]) == 0
+    tombstoned = {
+        json.loads(line)["key"]
+        for p in first.glob("hazard_events.reset.jsonl")
+        for line in p.read_text("utf-8").splitlines()
+    }
+    for run_id_ in ("20260115T180000", "20260115T180005"):
+        assert drill.event_id(drill.QUAKES[0], drill.parse_utc(f"2026-01-15T18:00:{run_id_[-2:]}Z")) in tombstoned
+        assert drill.sensor_event_id(run_id_, "F-097") in tombstoned
+
+
+def test_reset_after_a_sensor_only_run_still_covers_the_full_run(tmp_path):
+    out = run(tmp_path)
+    run(tmp_path, "--sensor-only", "--now", "2026-01-15T19:00:00Z")
+    assert drill.main(["--drill", "--dry-run", str(out), "--reset"]) == 0
+    tombstoned = {
+        (p.name.split(".")[0], json.loads(line)["key"])
+        for p in out.glob("*.reset.jsonl")
+        for line in p.read_text("utf-8").splitlines()
+    }
+    assert ("hazard_events", QUAKE_1) in tombstoned
+    assert ("crews", "C-01") in tombstoned
+    assert ("hazard_events", drill.sensor_event_id("20260115T190000", "F-097")) in tombstoned
+
+
+def test_sensor_only_writes_just_telemetry(tmp_path):
+    out = run(tmp_path, "--sensor-only", "--with-road", "--auto-accept")
+    assert sorted(p.stem for p in out.glob("*.jsonl")) == ["hazard_events", "structure_telemetry"]
+    hazards = rows(out, "hazard_events")
+    assert {r["key"] for r in hazards} == {
+        drill.sensor_event_id("20260115T180000", f) for f in ("F-065", "F-070", "F-071", "F-097")
+    }
+    assert {(r["value"]["kind"], r["value"]["severity"]) for r in hazards} == {("SENSOR", "EXPIRED")}
+    assert len({r["key"] for r in rows(out, "structure_telemetry")}) == 8
 
 
 def test_every_hazard_row_is_simulated_drill(out):
@@ -132,7 +247,7 @@ def test_seed_only_writes_the_world_once(tmp_path):
 
 def test_road_and_auto_accept(tmp_path):
     out = run(tmp_path, "--with-road", "--auto-accept")
-    road = [r["value"] for r in rows(out, "hazard_events") if r["key"] == "DRILL-ROAD-1"]
+    road = [r["value"] for r in rows(out, "hazard_events") if r["key"] == drill.event_id(drill.ROAD, START)]
     assert [v["kind"] for v in road] == ["ROAD", "ROAD"]
     assert seconds(road[0]["occurred_at"]) == 1500
     assert road[0]["is_drill"] is True
@@ -182,7 +297,7 @@ def card(dispatch_id, crew_id, option_n=1, status="OFFERED", at_s=270, supersede
     return dict(
         dispatch_id=dispatch_id,
         facility_id=facility["facility_id"],
-        event_id="DRILL-QUAKE-1",
+        event_id=QUAKE_1,
         option_n=option_n,
         crew_id=crew_id,
         status=status,

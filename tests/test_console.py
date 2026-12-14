@@ -58,7 +58,9 @@ def test_drill_is_active_after_the_quake(client):
 
 def test_hazards_carry_source_and_is_drill(client):
     hazards = client.get("/api/hazards").json()
-    assert [h["event_id"] for h in hazards] == ["DRILL-QUAKE-1"]
+    assert [h["event_id"] for h in hazards] == [
+        drill.event_id(drill.QUAKES[0], drill.parse_utc("2026-01-15T18:00:00Z"))
+    ]
     assert (hazards[0]["source"], hazards[0]["is_drill"], hazards[0]["magnitude"]) == ("SIMULATED", True, 6.1)
 
 
@@ -433,3 +435,100 @@ def test_a_failing_decisions_read_is_an_empty_list_and_the_rest_still_serves(dri
     c = TestClient(create_app(CachedLightning(_DecisionsBroken(drill_dir), ttl=0), FakeSink(drill_dir)))
     assert c.get("/api/decisions").json() == []
     assert c.get("/api/state").status_code == 200 and c.get("/api/dispatches").status_code == 200
+
+
+SENSOR_FIXTURE = Path(__file__).parent / "fixtures" / "sensor-anomaly"
+
+
+def _sensor_client(tmp_path, *, scored=True):
+    for f in SENSOR_FIXTURE.glob("*.jsonl"):
+        if scored or f.name != "sensor_readings_scored.jsonl":
+            (tmp_path / f.name).write_bytes(f.read_bytes())
+    return TestClient(create_app(CachedLightning(FakeLightning(tmp_path), ttl=0), FakeSink(tmp_path)))
+
+
+def test_sensor_hazard_and_elevated_bridge_come_through_with_the_drill_flags(tmp_path):
+    c = _sensor_client(tmp_path)
+    by_id = {h["event_id"]: h for h in c.get("/api/hazards").json()}
+    h = by_id["DRILL-SENSOR-20261213T204204-F-097"]
+    assert by_id["DRILL-SENSOR-20261213T2042-F-098"]["facility_id"] == "F-098"  # the pre-seconds run id still reads
+    assert h["event_id"] == "DRILL-SENSOR-20261213T204204-F-097"
+    assert (h["kind"], h["facility_id"], h["lat"], h["source"], h["is_drill"]) == (
+        "SENSOR",
+        "F-097",
+        None,
+        "SIMULATED",
+        True,
+    )
+    assert h["headline"].startswith("DRILL: Bridge sensor anomaly")
+    f = {r["facility_id"]: r for r in c.get("/api/state").json()}["F-097"]
+    assert (f["risk"], f["top_kind"], f["is_drill"]) == ("WATCH", "SENSOR", True)
+
+
+def test_sensors_returns_the_newest_sixty_readings_of_the_named_run_newest_first(tmp_path):
+    rows = (
+        _sensor_client(tmp_path)
+        .get("/api/sensors", params={"facility_id": "F-097", "run_id": "20261213T204204"})
+        .json()
+    )
+    assert len(rows) == 60
+    assert {r["run_id"] for r in rows} == {"20261213T204204"}
+    assert [r["ts"] for r in rows] == sorted((r["ts"] for r in rows), reverse=True)
+    assert (rows[0]["accel_g"], rows[0]["upper_bound"], rows[0]["is_drill"]) == (0.34, 0.04, True)
+
+
+def test_sensors_without_a_run_uses_the_newest_run_seen_for_the_facility(tmp_path):
+    rows = _sensor_client(tmp_path).get("/api/sensors", params={"facility_id": "F-097"}).json()
+    assert len(rows) == 60 and {r["run_id"] for r in rows} == {"20261213T204204"}  # not blended with 20261212T200000
+
+
+def test_sensors_reads_a_run_id_without_seconds(tmp_path):
+    [row] = _sensor_client(tmp_path).get("/api/sensors", params={"facility_id": "F-098"}).json()
+    assert (row["run_id"], row["by_ml"], row["by_rule"]) == ("20261213T2042", True, False)
+
+
+def test_sensors_for_another_facility_or_run_is_empty(tmp_path):
+    c = _sensor_client(tmp_path)
+    assert c.get("/api/sensors", params={"facility_id": "F-001"}).json() == []
+    assert c.get("/api/sensors", params={"facility_id": "F-097", "run_id": "nope"}).json() == []
+
+
+def test_sensors_is_empty_without_a_scored_readings_table(tmp_path):
+    r = _sensor_client(tmp_path, scored=False).get("/api/sensors", params={"facility_id": "F-097"})
+    assert (r.status_code, r.json()) == (200, [])
+
+
+def test_the_page_has_no_forecasting_claims():
+    static = Path(__file__).parent.parent / "scripts" / "static"
+    text = "".join(p.read_text(encoding="utf-8") for p in static.iterdir() if p.suffix in (".js", ".html")).lower()
+    for phrase in ("predict", "early warning", "earthquake detected"):
+        assert phrase not in text
+
+
+def test_sensors_serves_several_readings_per_bridge_from_a_timeline_replay_newest_first(tmp_path):
+    from scripts import drill_timeline
+    from scripts.lightning_client import TimelineLightning
+
+    rows = [
+        json.loads(line) for line in (SENSOR_FIXTURE / "sensor_readings_scored.jsonl").read_text("utf-8").splitlines()
+    ]
+    early = [r for r in rows if r["value"]["ts"] < "2026-12-13 20:42:20"]
+    snapshots = tmp_path / "snaps"
+    for name, held in (("120000", early), ("120030", rows)):
+        (snapshots / name).mkdir(parents=True)
+        (snapshots / name / "sensor_readings_scored.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in held), encoding="utf-8"
+        )
+    out = tmp_path / "timeline"
+    drill_timeline.build(snapshots, out, ["120000", "120030"], date="2026-12-13", utc_offset_h=-8)
+    now = [0.0]
+    replay = TimelineLightning(out, speed=1.0, clock=lambda: now[0])
+    c = TestClient(create_app(CachedLightning(replay, ttl=0), FakeSink(out)))
+    params = {"facility_id": "F-097", "run_id": "20261213T204204"}
+    first = c.get("/api/sensors", params=params).json()
+    assert 0 < len(first) < 60 and len(first) == len({r["ts"] for r in first})
+    now[0] = 1000.0  # past the last frame
+    last = c.get("/api/sensors", params=params).json()
+    assert len(last) == 60 and len(last) > len(first)
+    assert [r["ts"] for r in last] == sorted((r["ts"] for r in last), reverse=True)
+    assert {r["run_id"] for r in last} == {"20261213T204204"} and {r["facility_id"] for r in last} == {"F-097"}

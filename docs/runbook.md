@@ -71,15 +71,15 @@ uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agent
 Deploy prints the cost reminder and applies `terraform/core` (environment, Standard cluster, Flink compute pool capped at 20 CFU (a CFU is Confluent's unit of Flink compute), service accounts, keys). It saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection to the Real-Time Context Engine (RTCE), which the agent's tool uses. Then it applies `terraform/sound-response` from [main.tf](../terraform/sound-response/main.tf):
 
 - the eight source tables and the hazard normalizer (sql/20 to 30);
-- facility exposure, facility state and zone impact (sql/31 to 33);
-- ten Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
+- scored bridge sensor readings and the sensor hazards they raise (sql/29), facility exposure, facility state and zone impact (sql/31 to 33);
+- eleven Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `sensor_readings_scored`, `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
 - the dispatch agent: model, MCP tool, agent log and `CREATE AGENT` (sql/40 to 42), the crew ranking and request tables (sql/43) and the statement that calls the agent (sql/44);
 - the shelter-full re-plan (sql/45 to 47);
 - the situation-report agent: `CREATE AGENT`, the `sitrep_triggers` and `sitrep_requests` tables, `sitreps` and the statement that calls the agent (sql/48 and 49), independent of the dispatch pipeline.
 
-Flink runs 37 statements in all (28 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
+Flink runs 40 statements in all (31 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
 
-Expect seventeen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
+Expect eighteen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
 
 A good result is: `All deployments completed successfully` and `Flink connection 'rtce-connection' reaches RTCE`.
 
@@ -100,7 +100,7 @@ Rerunning deploy from the checkout that made the environment is an update, never
 uv run status
 ```
 
-Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 10/10 ACTIVE. Before the 2026-12-12 drill it showed 11 running, 26 completed and 0 failed statements (37 in all), and nothing PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
+Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 11/11 ACTIVE. Before the 2026-12-12 drill, and before the three sensor statements were added, it showed 11 running, 26 completed and 0 failed statements (37 in all, 40 with the sensor ones), and nothing PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
 
 ## 3. Start the feeds
 
@@ -169,7 +169,7 @@ The counts include both risk rules. At T+3 there are 23 HIGH: 14 facilities have
 
 HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093. At T+10 add F-078, F-079, F-082, F-083.
 
-Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from `DRILL-QUAKE-1` to `DRILL-QUAKE-2`.
+Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from the first quake's event id to the second's. Event ids end in the run id, the drill start to the second in UTC (`DRILL-QUAKE-1-20260115T180000`), so a second drill on the same deployment gets its own rows and cards.
 
 ### What the operator sees
 
@@ -225,6 +225,10 @@ Then, from about T+6:00, `/api/sitreps` returns one report per zone (three in th
 uv run python -c "import requests; [print(s['nws_zone'], s['report']) for s in requests.get('http://127.0.0.1:8000/api/sitreps').json()]"
 uv run python -c "import requests; print(requests.get('http://127.0.0.1:8000/api/decisions').json())"
 ```
+
+### Change a table's columns
+
+Tables are created with `CREATE TABLE IF NOT EXISTS`, so a new column reaches only a fresh deploy. The `structure_telemetry` columns `source`, `is_drill` and `run_id` and the `hazard_events` column `facility_id` are examples: an environment deployed before they were added keeps the old tables, so run `uv run destroy` and deploy again (the same commands work in PowerShell).
 
 ### Edit an agent's prompt
 
@@ -284,7 +288,7 @@ Makes one poll and writes `hazard_raw.jsonl` into that folder without producing 
 uv run drill --drill --with-road                # add the simulated road closure at T+25:00 on the drill clock
 ```
 
-`--speed`, `--seed-only` and `--resume` are described in sections 3 and 4. Without `--drill` the command prints a banner and exits. `--seed` and `--now` set the seed and the start of the drill clock. The timeline is in [the data model](data-model.md#drill-clock).
+`--speed`, `--seed-only` and `--resume` are described in sections 3 and 4. `--sensor-only` writes just the bridge telemetry and the sensor expiry rows, with no quakes, crews or shelters, for iterating on the sensor path at a high `--speed`. Without `--drill` the command prints a banner and exits. `--seed` and `--now` set the seed and the start of the drill clock. The timeline is in [the data model](data-model.md#drill-clock).
 
 ### Capture your own replay snapshot
 

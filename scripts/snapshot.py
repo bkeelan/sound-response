@@ -20,10 +20,15 @@ from scripts.lightning_client import MAX_ROWS, LightningClient, LightningError, 
 
 # Every table the console reads and the column it orders by (console.py `rows()` callers); a table the console adds
 # must be added here or the replay shows it empty.
-READ_ORDER = {**LATEST_BY, "hazard_events": "occurred_at", "crew_telemetry": "ts"}
-# Tables the console shows several rows per key from (a crew's last two positions); every other table it collapses
-# to one row per key.
-TRAIL_TABLES = {"crew_telemetry"}
+READ_ORDER = {
+    **LATEST_BY,
+    "hazard_events": "occurred_at",
+    "crew_telemetry": "ts",
+    "sensor_readings_scored": "ts",
+}
+# Tables the console shows several rows per key from (a crew's last two positions, a bridge's reading history); every
+# other table it collapses to one row per key. Deduping sensor readings would leave one point per bridge, no chart.
+TRAIL_TABLES = {"crew_telemetry", "sensor_readings_scored"}
 
 
 def live_lightning() -> LightningClient:
