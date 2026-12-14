@@ -67,6 +67,10 @@ ROAD = dict(
 )
 END_S = 40 * 60  # hazards expire here whatever --duration-min says; expires_at is part of the contract
 SPIKE_START_S, SPIKE_END_S = 180, 300
+# The anomaly rule's threshold. The outer-ring bridge spikes under it so only a model of its normal behaviour can
+# flag it; the inner bridges spike far above it, where the rule and the model agree.
+RULE_ACCEL_G = 0.2
+OUTER_SPIKE_FLOOR_G, OUTER_SPIKE_PEAK_G = 0.08, (0.12, 0.15)
 S02_ZERO_AT_S = 930  # < 16:00, so "reaches 0 by 16:00" has margin
 CREW_SPEED_KPH = 80.0
 AUTO_ACCEPT_DELAY_S = 60
@@ -80,12 +84,13 @@ CREW_TYPES = ["STRUCTURAL", "UTILITY", "MEDICAL", "STRUCTURAL", "UTILITY"]  # 5 
 
 
 def run_id(start: datetime) -> str:
-    """The drill's start clock to the minute, UTC. Derived from `--now`, so a given start always gives the same id.
+    """The drill's start clock to the second, UTC. Derived from `--now`, so a given start always gives the same id.
 
     It names a run in event ids and telemetry rows and ends up inside Flink keys that join parts with `>`, `#` and
-    `|`, so it must never contain them. Two runs started in the same minute share an id.
+    `|`, so it must never contain them. Seconds, not minutes: a fast --speed drill finishes in
+    under a minute, so two tuning runs can start in the same minute. Two runs started in the same second share an id.
     """
-    return start.astimezone(timezone.utc).strftime("%Y%m%dT%H%M")
+    return start.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S")
 
 
 def event_id(spec: dict, start: datetime) -> str:
@@ -134,6 +139,15 @@ def high_facilities(facilities: list[dict], quake: dict) -> list[dict]:
         f
         for f in facilities
         if quake_exposure(haversine_km(f["lat"], f["lon"], quake["lat"], quake["lon"]), quake["magnitude"]) == "HIGH"
+    ]
+
+
+def outer_ring_bridges(bridges: list[dict], quake: dict) -> list[dict]:
+    """Bridges inside the quake's exposure radius but not its High half: the ones that spike under the rule."""
+    return [
+        f
+        for f in bridges
+        if quake_exposure(haversine_km(f["lat"], f["lon"], quake["lat"], quake["lon"]), quake["magnitude"]) == "LOW"
     ]
 
 
@@ -198,15 +212,19 @@ def bridge_accel(f: dict, t_s: int, spiked: dict, rng: random.Random) -> tuple[f
     if f["facility_id"] in spiked and SPIKE_START_S <= t_s <= SPIKE_END_S:
         x = (t_s - SPIKE_START_S) / (SPIKE_END_S - SPIKE_START_S)
         peak = spiked[f["facility_id"]]
-        base = min(0.6, 0.25 + (peak - 0.25) * math.exp(-3 * x) + rng.uniform(0, 0.01))  # ends near 0.25, never below
+        if peak < RULE_ACCEL_G:
+            # Decays toward a floor above the 0.01-0.03 g baseline; peak plus jitter stays under the rule.
+            base = OUTER_SPIKE_FLOOR_G + (peak - OUTER_SPIKE_FLOOR_G) * math.exp(-3 * x) + rng.uniform(0, 0.01)
+        else:
+            base = min(0.6, 0.25 + (peak - 0.25) * math.exp(-3 * x) + rng.uniform(0, 0.01))  # ends near 0.25
         tilt += base * 4
     return round(base, 4), round(tilt, 4)
 
 
-def sensor_expiry_row(facility: dict, start: datetime) -> dict:
+def sensor_expiry_row(facility: dict, start: datetime, end_s: int = END_S) -> dict:
     """Ends a bridge's sensor anomaly. The anomaly row itself comes from Flink; the drill only writes the ending, as
     it does for its own hazards, because EXPIRED rows are how a hazard stops driving exposure."""
-    at = start + timedelta(seconds=END_S)
+    at = start + timedelta(seconds=end_s)
     return dict(
         occurred_at=at,
         kind="SENSOR",
@@ -481,7 +499,7 @@ class CrewDriver:
                 self.start.isoformat(),
             )
             return None
-        # Event ids carry the run, but a rerun with the same --now minute reuses them, so cards from an earlier run
+        # Event ids carry the run, but a rerun with the same --now second reuses them, so cards from an earlier run
         # can still match; drop anything older than this run. Filtered here, not in SQL: Lightning's
         # TIMESTAMP-vs-string comparison is unverified.
         if at < self.start:
@@ -632,11 +650,16 @@ def build_events(
     with_road: bool = False,
     auto_accept: bool = False,
     facilities: list[dict] | None = None,
+    sensor_only: bool = False,
 ) -> list[tuple[datetime, str, str, dict]]:
-    """Every record of the drill as (stream time, topic, key, value), ordered by time (seed records first)."""
+    """Every record of the drill as (stream time, topic, key, value), ordered by time (seed records first).
+
+    `sensor_only` keeps the bridge telemetry and the sensor expiry rows, so the sensor path can be iterated without the
+    rest of the drill. The expiry rows stay because Flink writes the anomaly's start row and `--reset` cannot clear
+    Flink-written keys, so without them a sensor-only run would leave a bridge flagged."""
     facilities = facilities if facilities is not None else load_facilities()
     limit_s = duration_min * 60
-    events = seed_events(facilities, start, seed)
+    events = [] if sensor_only else seed_events(facilities, start, seed)
     crews = build_crews(facilities, seed)
     shelters = build_shelters(facilities)
     walk = _walk(shelters, seed)
@@ -648,6 +671,8 @@ def build_events(
         f["facility_id"]: _rng(seed, "peak", f["facility_id"]).uniform(0.4, 0.6)
         for f in high_facilities(bridges, first)
     }
+    outer = outer_ring_bridges(bridges, first)
+    peaks |= {f["facility_id"]: _rng(seed, "peak", f["facility_id"]).uniform(*OUTER_SPIKE_PEAK_G) for f in outer}
     run = run_id(start)
     sensor_rng = {f["facility_id"]: _rng(seed, "bridge", f["facility_id"]) for f in bridges}
 
@@ -657,11 +682,11 @@ def build_events(
             accel, tilt = bridge_accel(f, t_s, peaks, sensor_rng[f["facility_id"]])
             reading = dict(ts=at, accel_g=accel, tilt_mrad=tilt, source=SOURCE, is_drill=True, run_id=run)
             events.append((at, "structure_telemetry", f["facility_id"], reading))
-        if t_s and t_s % SHELTER_TICK_S == 0:
+        if t_s and t_s % SHELTER_TICK_S == 0 and not sensor_only:
             for s in shelters:
                 events.append((at, "shelter_inventory", s["shelter_id"], _shelter_record(s, t_s, at, seed, walk)))
 
-    specs = [(q, "QUAKE") for q in QUAKES] + ([(ROAD, "ROAD")] if with_road else [])
+    specs = [] if sensor_only else [(q, "QUAKE") for q in QUAKES] + ([(ROAD, "ROAD")] if with_road else [])
     for spec, kind in specs:
         if spec["at_s"] <= limit_s:
             events.append(
@@ -681,18 +706,21 @@ def build_events(
                     hazard_row(spec, start, kind, True),
                 )
             )
-    if END_S <= limit_s:
+    # A sensor-only run shorter than the drill still ends its anomalies, at its own end: Flink writes the start row
+    # and --reset cannot clear Flink-written keys, so skipping the ending would leave a bridge flagged.
+    sensor_end_s = min(END_S, limit_s) if sensor_only else END_S
+    if sensor_end_s <= limit_s:
         for f in bridges:
             if f["facility_id"] in peaks:
                 events.append(
                     (
-                        start + timedelta(seconds=END_S),
+                        start + timedelta(seconds=sensor_end_s),
                         "hazard_events",
                         sensor_event_id(run, f["facility_id"]),
-                        sensor_expiry_row(f, start),
+                        sensor_expiry_row(f, start, sensor_end_s),
                     )
                 )
-    if auto_accept:
+    if auto_accept and not sensor_only:
         _auto_accept(events, crews, facilities, start, seed, limit_s)
     events.sort(key=lambda e: e[0])  # stable: seed first, then insertion order within a timestamp
     return events
@@ -710,12 +738,25 @@ def state_dir(dry_run_dir: Path | None) -> Path:
 
 
 def write_keys(directory: Path, events: list, extra: dict[str, list[str]] | None = None) -> None:
+    """Record every key this run writes so --reset can tombstone it. Merges into the existing file: run ids make each
+    run's hazard keys distinct, so overwriting would leave an earlier run's rows (and a full run's, after a
+    --sensor-only run) beyond --reset's reach."""
     keys: dict[str, set] = {topic: set(values) for topic, values in (extra or {}).items()}
     for _, topic, key, _ in events:
         keys.setdefault(topic, set()).add(key)
     directory.mkdir(parents=True, exist_ok=True)
-    payload = {topic: sorted(values) for topic, values in sorted(keys.items())}
-    (directory / "drill.keys").write_text(json.dumps(payload, indent=1), encoding="utf-8")
+    path = directory / "drill.keys"
+    previous: dict[str, list[str]] = {}
+    if path.exists():
+        try:
+            previous = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            previous = {}  # a torn file from an interrupted run: this run's keys are still recorded
+    payload = {}
+    for topic in sorted({*previous, *keys}):
+        old = previous.get(topic, [])
+        payload[topic] = [*old, *sorted(keys.get(topic, set()) - set(old))]
+    path.write_text(json.dumps(payload, indent=1), encoding="utf-8")
 
 
 def reset(sink, directory: Path) -> int:
@@ -780,6 +821,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--resume", action="store_true", help="continue the previous drill on its original clock")
     local_kafka.add_local_argument(p)
     p.add_argument("--duration-min", type=int, default=DEFAULT_DURATION_MIN)
+    p.add_argument(
+        "--sensor-only",
+        action="store_true",
+        help="write only structure_telemetry and the sensor expiry rows (no quakes, crews or shelters)",
+    )
     p.add_argument("--with-road", action="store_true", help="add the simulated road closure at T+25:00")
     p.add_argument(
         "--auto-accept",
@@ -835,7 +881,9 @@ def main(argv: list[str] | None = None) -> int:
 
         facilities = load_facilities()
         # A dispatch source exists only on a live cloud run; everywhere else the precomputed rule stands in.
-        live = args.auto_accept and not (dry_dir or args.seed_only or local_kafka.enabled(args.local))
+        live = args.auto_accept and not (
+            dry_dir or args.seed_only or args.sensor_only or local_kafka.enabled(args.local)
+        )
         source = _live_dispatch_source() if live else None
         crews = build_crews(facilities, seed)
         driver = CrewDriver(source, crews, facilities, start, seed) if source else None
@@ -843,7 +891,13 @@ def main(argv: list[str] | None = None) -> int:
             events = seed_events(facilities, start, seed)
         else:
             events = build_events(
-                start, seed, args.duration_min, args.with_road, args.auto_accept and driver is None, facilities
+                start,
+                seed,
+                args.duration_min,
+                args.with_road,
+                args.auto_accept and driver is None,
+                facilities,
+                args.sensor_only,
             )
         extra = {"crew_telemetry": [c["crew_id"] for c in crews]} if driver else None  # --reset must reach them
         write_keys(directory, events, extra)
