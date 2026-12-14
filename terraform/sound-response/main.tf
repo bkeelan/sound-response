@@ -335,6 +335,35 @@ resource "confluent_rtce_topic" "sensor_readings_scored" {
   depends_on = [confluent_flink_statement.sensor_readings_scored, terraform_data.sensor_readings_scored_wait]
 }
 
+# Sensor hazards (sql/29): flagged readings become SENSOR rows in hazard_events. Facility exposure (31) has no edge to
+# this INSERT on purpose: 31 reads hazard_events whenever rows arrive, and the core drill must deploy even if the ML
+# statement fails.
+resource "confluent_flink_statement" "insert_sensor_hazards" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-sensor-hazards"
+  statement      = file("${path.module}/sql/29-insert-sensor-hazards.sql")
+  properties     = local.sensor_sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.source,
+    terraform_data.catalog_wait,
+    confluent_flink_statement.hazard_events_from_raw,
+    confluent_flink_statement.sensor_readings_scored,
+    terraform_data.sensor_readings_scored_wait,
+    confluent_flink_statement.insert_sensor_readings_scored,
+  ]
+}
+
 # ===========================================================================
 # Streaming agent: dispatch pipeline (sql/40-44)
 #

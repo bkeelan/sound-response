@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from scripts import exposure, setup_rtce
+from scripts.drill import sensor_event_id
 
 ROOT = Path(__file__).resolve().parent.parent
 SQL_DIR = ROOT / "terraform" / "sound-response" / "sql"
@@ -465,3 +466,99 @@ def test_scoring_statement_sets_an_explicit_idle_timeout():
         r'resource "confluent_flink_statement" "insert_sensor_readings_scored" \{.*?\n\}', main, re.S
     ).group(0)
     assert "properties     = local.sensor_sql_props" in block
+
+
+# --- Sensor hazards (sql/29) ------------------------------------------------------------------------------
+def _sensor_hazards() -> str:
+    return (SQL_DIR / "29-insert-sensor-hazards.sql").read_text(encoding="utf-8")
+
+
+def test_sensor_hazard_statement_is_named_and_reads_uncommitted_with_an_idle_timeout():
+    main = _main_tf()
+    block = re.search(r'resource "confluent_flink_statement" "insert_sensor_hazards" \{.*?\n\}', main, re.S).group(0)
+    assert 'statement_name = "sound-insert-sensor-hazards"' in block and "sql/29-insert-sensor-hazards.sql" in block
+    for dependency in (
+        "confluent_flink_statement.source",
+        "confluent_flink_statement.hazard_events_from_raw",
+        "terraform_data.sensor_readings_scored_wait",
+        "confluent_flink_statement.insert_sensor_readings_scored",
+    ):
+        assert dependency in block, dependency
+    # The scored table has four buckets and few keys, so idle partitions must not hold its watermark back.
+    assert "properties     = local.sensor_sql_props" in block
+    code = _code(_sensor_hazards())
+    assert "FROM sensor_readings_scored /*+ OPTIONS('kafka.consumer.isolation-level' = 'read-uncommitted') */" in code
+
+
+def test_sensor_hazard_rows_follow_the_hazard_events_contract():
+    code = _code(_sensor_hazards())
+    # Flagged = model upward anomaly or rule; START = the only flag in a two-minute range that includes the current row.
+    assert "COALESCE(by_ml, FALSE) OR COALESCE(by_rule, FALSE) AS is_flag" in code
+    assert "OVER (PARTITION BY facility_id, run_id ORDER BY ts RANGE BETWEEN INTERVAL '2' MINUTE PRECEDING" in code
+    assert len(re.findall(r"\bOVER\b", code)) == 1
+    assert "WHERE is_flag AND recent = 1" in code
+    items = _final_select(_sensor_hazards())
+    assert items["kind"] == "CAST('SENSOR' AS STRING)" and items["severity"] == "CAST('Moderate' AS STRING)"
+    assert items["expires_at"] == "ts + INTERVAL '15' MINUTE"
+    for column in ("lat", "lon", "magnitude", "depth_km"):
+        assert items[column] == "CAST(NULL AS DOUBLE)", column
+    assert items["nws_zones"] == "CAST(NULL AS ARRAY<STRING>)"
+    for rejected in ("CURRENT_TIMESTAMP", "ARRAY[]", "LATERAL", "TO_CHANGELOG", " LAG("):
+        assert rejected not in code, rejected
+
+
+def test_sensor_hazard_carries_the_drill_columns_unchanged():
+    # DRILL invariant: a literal such as 'REAL' AS source or FALSE AS is_drill would compile and hide a drill.
+    items = _final_select(_sensor_hazards())
+    for column, expression in (("source", "source"), ("is_drill", "is_drill"), ("occurred_at", "ts")):
+        assert items[column] == expression, f"{column} must be {expression!r}, got {items[column]!r}"
+    code = _code(_sensor_hazards())
+    assert re.search(r"is_drill,\s+run_id\s+FROM sensor_readings_scored", code), (
+        "flagged must pass the reading's columns"
+    )
+    assert re.search(r"source,\s+is_drill,\s+run_id,\s+SUM\(", code), "windowed must pass the reading's columns"
+
+
+def test_sensor_hazard_headline_has_exactly_the_two_documented_forms():
+    code = _code(_sensor_hazards())
+    headline = " ".join(_final_select(_sensor_hazards())["headline"].split())
+    assert headline.startswith("CONCAT( CASE WHEN is_drill THEN 'DRILL: ' ELSE '' END, 'Bridge sensor anomaly: ', ")
+    assert "CAST(CAST(accel_g AS DECIMAL(10, 2)) AS STRING)" in headline
+    # Rule-flagged: the threshold, never the model's bound (and so never labelled model).
+    assert "WHEN by_rule THEN ' g, over the 0.20 g threshold'" in headline
+    # Model-only: the bound, two decimals, labelled model.
+    assert (
+        "ELSE CONCAT(' g vs expected under ', CAST(CAST(upper_bound AS DECIMAL(10, 2)) AS STRING), ' g (model)')"
+        in headline
+    )
+    assert "threshold'" not in headline.split("ELSE CONCAT")[1] and "COALESCE" not in headline
+    assert code.count("DECIMAL(10, 2)") == 2
+
+
+def test_sensor_hazard_header_records_the_why():
+    lines = _sensor_hazards().splitlines()
+    header = " ".join(line.removeprefix("--").strip() for line in lines if line.startswith("--")).lower()
+    for phrase in ("nothing here predicts", "upward only", "no other flag", "never presented as detected by the model"):
+        assert phrase in header, phrase
+    assert "drill writes those expired rows" in header
+    # facility_exposure has no SENSOR branch yet; the header must claim no more than the row's contract.
+    assert "reaches facility_exposure" not in header and "31 maps" not in header
+
+
+def test_sensor_hazard_select_matches_the_hazard_events_column_list():
+    # An INSERT without a column list is positional: the SELECT must name the DDL's columns in the DDL's order.
+    ddl = re.findall(r"^\s*`?(\w+)`?\s+\w", _tables()["hazard_events"][0], re.M)
+    assert ddl[-1] == "facility_id", "hazard_events must declare facility_id last"
+    selected = list(_final_select(_sensor_hazards()))
+    assert selected == ddl, f"SELECT {selected} does not match hazard_events {ddl}"
+
+
+def test_sensor_hazard_id_expression_is_the_drills_id():
+    # The drill's EXPIRED rows end exactly these ids: scripts.drill.sensor_event_id builds the drill form.
+    drill_id = sensor_event_id("RUN", "F-1")
+    prefix, rest = drill_id.split("RUN")
+    assert rest == "-F-1", "id must be <prefix><run_id>-<facility_id>"
+    real_prefix = prefix.removeprefix("DRILL-")
+    assert real_prefix == "SENSOR-"
+    expected = f"CASE WHEN is_drill THEN '{prefix}' ELSE '{real_prefix}' END || run_id || '-' || facility_id"
+    assert _final_select(_sensor_hazards())["key"] == f"COALESCE({expected}, '')"
