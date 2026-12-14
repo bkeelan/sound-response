@@ -1,7 +1,8 @@
 """The data model's quake exposure rule, shared by the drill generator and the tests.
 
 docs/data-model.md: a quake exposes a facility when distance_km < 10 ** (0.5 * magnitude - 1.55); HIGH inside half
-that radius, LOW otherwise. Computed here exactly as written, because the Flink SQL implements the same formula.
+that radius, LOW otherwise. A SENSOR hazard exposes its one facility at LOW. Computed here
+exactly as written, because the Flink SQL implements the same formula.
 """
 
 import math
@@ -24,6 +25,11 @@ def quake_exposure(distance_km: float, magnitude: float) -> str:
     if distance_km >= radius:
         return "NONE"
     return "HIGH" if distance_km < radius / 2 else "LOW"
+
+
+def sensor_exposure() -> str:
+    """A sensor anomaly alone is LOW: Elevated for any facility, a card only for criticality 1 (sql/32)."""
+    return "LOW"
 
 
 def offset(lat: float, lon: float, distance_km: float, bearing_deg: float) -> tuple[float, float]:

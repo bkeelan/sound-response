@@ -126,6 +126,21 @@ def test_exposure_constant_and_earth_radius_match_scripts_exposure():
     assert re.search(r"2 \* ([\d.]+) \* ASIN", sql).group(1) == str(exposure.EARTH_RADIUS_KM)
 
 
+def test_facility_exposure_has_a_low_sensor_branch_reading_uncommitted():
+    code = _code((SQL_DIR / "31-facility-exposure.sql").read_text(encoding="utf-8"))
+    flat = " ".join(code.split())
+    hint = "FROM hazard_events /*+ OPTIONS('kafka.consumer.isolation-level' = 'read-uncommitted') */"
+    assert flat.count(hint) == 2 and flat.count("FROM hazard_events") == 2
+    assert "facility_id, CAST(`$rowtime`" in flat
+    assert "JOIN facilities f ON f.`key` = l.facility_id WHERE l.kind = 'SENSOR' AND l.facility_id IS NOT NULL" in flat
+    assert "CAST('LOW' AS STRING) AS base_exposure FROM sensors" in flat
+    assert exposure.sensor_exposure() == "LOW"
+    # DRILL invariant: both projections pass the hazard row's source and is_drill through; a literal such as
+    # FALSE AS is_drill would compile and hide a drill.
+    assert "SELECT l.event_id, f.`key` AS facility_id, l.kind, l.source, l.is_drill, l.exposed_at, l.expires_at" in flat
+    assert "SELECT event_id, facility_id, kind, source, is_drill, CAST(NULL AS DOUBLE) AS distance_km" in flat
+
+
 def test_lightning_newest_first_matches_terraform_outputs():
     outputs = (ROOT / "terraform" / "sound-response" / "outputs.tf").read_text(encoding="utf-8")
     block = re.search(r'output "newest_first_topics" \{\s*value\s*=\s*\[(.*?)\]', outputs, re.S).group(1)
@@ -541,7 +556,7 @@ def test_sensor_hazard_header_records_the_why():
     for phrase in ("nothing here predicts", "upward only", "no other flag", "never presented as detected by the model"):
         assert phrase in header, phrase
     assert "drill writes those expired rows" in header
-    # facility_exposure has no SENSOR branch yet; the header must claim no more than the row's contract.
+    # The header must claim no more than the row's contract.
     assert "reaches facility_exposure" not in header and "31 maps" not in header
 
 

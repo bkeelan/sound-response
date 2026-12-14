@@ -4,13 +4,13 @@ from datetime import timedelta
 from itertools import pairwise
 
 from scripts import drill
-from scripts.exposure import haversine_km, quake_exposure
+from scripts.exposure import haversine_km, quake_exposure, sensor_exposure
 
 START = drill.parse_utc("2026-01-15T18:00:00Z")
 
 
 def quake_risk(exposure: str, criticality: int) -> str:
-    """docs/data-model.md risk for a single exposure; bridge anomalies and swarms (E3) are not modelled."""
+    """docs/data-model.md risk for a single exposure; swarms (E3) are not modelled."""
     if exposure == "HIGH" or (exposure == "LOW" and criticality == 1):
         return "HIGH"
     return "WATCH" if exposure == "LOW" else "OK"
@@ -53,3 +53,15 @@ def test_no_facility_flips_risk_more_than_once_per_event():
             non_ok = {h for h in history if h != "OK"}
             assert len(non_ok) <= 1, (where, non_ok)  # never WATCH <-> HIGH
             assert changes == (2 if non_ok else 0), (where, changes)  # onset once, expiry once
+
+
+def test_sensor_exposure_is_low_so_a_criticality_2_bridge_is_elevated_with_no_card():
+    """Pins the SENSOR branch of sql/31 and the risk CASE of sql/32 together.
+
+    Proves: LOW exposure is WATCH (Elevated) for a criticality-2 bridge, and a card needs HIGH risk, so a sensor alone
+    drafts none. Does not prove: the Flink join, or what a quake HIGH on the same bridge does to top_event_id.
+    """
+    assert sensor_exposure() == "LOW"
+    risk = quake_risk(sensor_exposure(), 2)
+    assert risk == "WATCH"
+    assert quake_risk(sensor_exposure(), 1) == "HIGH"  # the documented criticality-1 hazard

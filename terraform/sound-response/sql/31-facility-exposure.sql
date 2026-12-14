@@ -5,6 +5,12 @@
 -- constants together):
 --   QUAKE          radius_km = 10 ^ (0.5 * magnitude - 1.55); no row outside it, LOW inside it, HIGH inside half.
 --   WEATHER_ALERT  a facility whose nws_zone is in nws_zones; HIGH for severity Extreme/Severe, else LOW.
+--   SENSOR         the one facility named by the row's facility_id; always LOW, distance NULL. A sensor anomaly alone
+--                  makes a facility WATCH (32) and never drafts a card: only a criticality-1 facility turns LOW into
+--                  HIGH, so a criticality-1 facility added later would get a card from a sensor alone.
+--                  On a LOW/LOW tie with a quake, the sensor event becomes facility_state's top event (32 breaks
+--                  ties by event id, and DRILL-SENSOR-... sorts after DRILL-QUAKE-...), so the console explains an
+--                  Elevated bridge by its own reading; a HIGH quake still outranks it.
 -- Distance is haversine on a 6371.0088 km sphere (the same radius as scripts/exposure.py).
 --
 -- Expiry. An event ends with a later hazard_events row whose severity is 'EXPIRED'. That row carries no
@@ -14,6 +20,10 @@
 -- key. Because the pairs stay in join state, a later change to a facility row (an as_of refresh) re-emits
 -- NONE rather than resurrecting LOW/HIGH, which a separate "emit NONE for the old region" branch would do.
 -- facility_state (32) ignores NONE rows.
+--
+-- Read-uncommitted. Both hazard_events reads use the hint so a SENSOR row, written by an INSERT that commits once a
+-- minute, is not held for that commit (the hint 32 and 33 use). The trade-off: after a failover the statement can
+-- read rows the writer later aborts, and an upsert key already written for such a row is not retracted.
 --
 -- Join types and state. All joins are regular (unbounded) joins, no temporal join or LATERAL SNAPSHOT:
 --   live x facilities   CROSS JOIN for quakes (the haversine predicate is not an equi-join, so Flink runs a
@@ -62,9 +72,10 @@ WITH live AS (
     magnitude,
     severity,
     nws_zones,
+    facility_id,
     CAST(`$rowtime` AS TIMESTAMP(3)) AS exposed_at,
     expires_at
-  FROM hazard_events
+  FROM hazard_events /*+ OPTIONS('kafka.consumer.isolation-level' = 'read-uncommitted') */
   WHERE COALESCE(severity, '') <> 'EXPIRED'
 ),
 -- Only weather alerts with zones reach UNNEST: hazard_events (30) carries nws_zones NULL for quakes, expiry
@@ -75,9 +86,18 @@ alerts AS (
   FROM live
   WHERE kind = 'WEATHER_ALERT' AND nws_zones IS NOT NULL
 ),
+-- A sensor hazard has no geometry; it names its bridge, so it joins facilities on facility_id (an equi-join, unlike
+-- the quake's haversine). A row with a NULL or unknown facility_id yields no pair. Its EXPIRED row reaches `ended`
+-- like any other, so the exposure ends through the same LEFT JOIN as a quake's.
+sensors AS (
+  SELECT l.event_id, f.`key` AS facility_id, l.kind, l.source, l.is_drill, l.exposed_at, l.expires_at
+  FROM live l
+  JOIN facilities f ON f.`key` = l.facility_id
+  WHERE l.kind = 'SENSOR' AND l.facility_id IS NOT NULL
+),
 ended AS (
   SELECT DISTINCT `key` AS event_id
-  FROM hazard_events
+  FROM hazard_events /*+ OPTIONS('kafka.consumer.isolation-level' = 'read-uncommitted') */
   WHERE severity = 'EXPIRED'
 ),
 quake_distance AS (
@@ -112,6 +132,12 @@ candidates AS (
   FROM alerts l
   CROSS JOIN UNNEST(l.nws_zones) AS z(zone)
   JOIN facilities f ON f.nws_zone = z.zone
+  UNION ALL
+  SELECT
+    event_id, facility_id, kind, source, is_drill,
+    CAST(NULL AS DOUBLE) AS distance_km, exposed_at, expires_at,
+    CAST('LOW' AS STRING) AS base_exposure
+  FROM sensors
 )
 SELECT
   CONCAT(c.facility_id, '>', c.event_id) AS `key`,
