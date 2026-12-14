@@ -1068,3 +1068,89 @@ def test_the_panel_opens_only_for_a_sensor_anomaly_and_escape_closes_it_and_retu
     _click_marker(page, "F-099")
     assert page.locator("#facility-detail").is_hidden()
     assert problems == []
+
+
+def _high_bridge_console(open_console, *, expire_sensor=False):
+    """F-097 as the exposure rule leaves it: the quake is the top event at High with a card, while the bridge's own
+    SENSOR hazard row is still live (or, with expire_sensor, ended by a newer EXPIRED row)."""
+    fixture = Path(__file__).resolve().parent / "fixtures" / "sensor-anomaly"
+    append = {
+        f.name: [(r["key"], r["value"]) for r in map(json.loads, f.read_text(encoding="utf-8").splitlines())]
+        for f in fixture.glob("*.jsonl")
+    }
+    base = dict(append["facility_state.jsonl"])["F-097"]
+    append["facility_state.jsonl"].append(
+        (
+            "F-097",
+            {
+                **base,
+                "risk": "HIGH",
+                "top_kind": "QUAKE",
+                "top_event_id": "DRILL-QUAKE-1",
+                "updated_at": "2030-01-02 00:00:00.000000",
+            },
+        )
+    )
+    append["dispatches.jsonl"] = [_dispatch("F-097", 1)]
+    if expire_sensor:
+        sensor = dict(append["hazard_events.jsonl"])["DRILL-SENSOR-20261213T204204-F-097"]
+        append["hazard_events.jsonl"].append(
+            (
+                "DRILL-SENSOR-20261213T204204-F-097",
+                {**sensor, "severity": "EXPIRED", "occurred_at": "2030-01-02 00:00:00.000000"},
+            )
+        )
+    return open_console("high-bridge-sensor", None, append=append)
+
+
+def test_a_high_bridge_keeps_its_pinned_card_and_shows_the_sensor_panel_beside_it(open_console):
+    page, problems = _high_bridge_console(open_console)
+    page.wait_for_selector("#dispatches .card[data-facility='F-097']")
+    _click_marker(page, "F-097")
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    card = page.locator("#dispatches .card[data-facility='F-097']")
+    assert "pinned" in card.get_attribute("class")  # the card still pins, as for any marker with a card
+    text = page.locator("#facility-detail").inner_text()
+    assert "DRILL" in text and "High - bridge sensor anomaly (DRILL), 0.48 g, over the 0.20 g threshold" in text
+    assert page.locator("#facility-detail svg .band").count() == 1
+    tip = page.locator(".leaflet-tooltip").inner_text()
+    assert "risk: High" in tip and "bridge sensor anomaly (DRILL)" in tip
+    # Esc closes the panel first and leaves the pin; a second Esc unpins.
+    page.keyboard.press("Escape")
+    assert page.locator("#facility-detail").is_hidden() and "pinned" in card.get_attribute("class")
+    page.keyboard.press("Escape")
+    assert "pinned" not in card.get_attribute("class")
+    assert problems == []
+
+
+def test_the_card_of_a_high_bridge_has_a_sensor_reading_button_for_the_keyboard(open_console):
+    page, problems = _high_bridge_console(open_console)
+    page.wait_for_selector("#dispatches .card[data-facility='F-097']")
+    button = page.locator("#dispatches .card[data-facility='F-097'] .sensor-btn")
+    assert button.inner_text() == "Sensor reading"
+    assert button.get_attribute("aria-label") == "Sensor reading: Cedar Narrows Bridge"
+    assert page.locator("#facility-detail").is_hidden()
+    button.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    assert page.evaluate("document.activeElement.id") == "facility-detail"
+    page.keyboard.press("Escape")
+    assert page.locator("#facility-detail").is_hidden()
+    # Focus returns to the button that opened the panel; the map only if a poll redraw replaced the card meanwhile.
+    assert page.evaluate(
+        "document.activeElement.classList.contains('sensor-btn') || document.activeElement === map.getContainer()"
+    )
+    SCREENSHOTS.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(SCREENSHOTS / "sensor-panel-high-bridge.png"))
+    assert problems == []
+
+
+def test_an_expired_sensor_hazard_offers_no_panel_on_a_high_bridge(open_console):
+    page, problems = _high_bridge_console(open_console, expire_sensor=True)
+    page.wait_for_selector("#dispatches .card[data-facility='F-097']")
+    assert page.locator("#dispatches .card[data-facility='F-097'] .sensor-btn").count() == 0
+    _click_marker(page, "F-097")
+    assert page.locator("#facility-detail").is_hidden()
+    assert "pinned" in page.locator("#dispatches .card[data-facility='F-097']").get_attribute("class")
+    assert "sensor" not in page.locator(".leaflet-tooltip").inner_text().lower()
+    assert problems == []

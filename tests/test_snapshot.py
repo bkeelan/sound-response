@@ -92,3 +92,25 @@ def test_failed_query_writes_nothing(tmp_path, monkeypatch):
     monkeypatch.setattr(snapshot, "live_lightning", Failing)
     assert snapshot.main([str(tmp_path / "snap")]) == 1
     assert not (tmp_path / "snap").exists()
+
+
+def test_snapshot_keeps_every_sensor_reading_of_a_bridge_and_serves_them_newest_first(tmp_path):
+    fixture = Path(__file__).parent / "fixtures" / "sensor-anomaly"
+    live = tmp_path / "live"
+    live.mkdir()
+    (live / "sensor_readings_scored.jsonl").write_bytes((fixture / "sensor_readings_scored.jsonl").read_bytes())
+    saved = tmp_path / "saved"
+    found = snapshot.capture(FakeLightning(live))
+    assert "sensor_readings_scored" in snapshot.READ_ORDER
+    assert len(found["sensor_readings_scored"]) > 60
+    snapshot.write(saved, found)
+
+    def served(directory):
+        client = TestClient(create_app(CachedLightning(FakeLightning(directory), ttl=0), FakeSink(directory)))
+        params = {"facility_id": "F-097", "run_id": "20261213T204204"}
+        return client.get("/api/sensors", params=params).json()
+
+    rows = served(saved)
+    assert len(rows) == 60  # one-per-key dedupe would leave a single point
+    assert [r["ts"] for r in rows] == sorted((r["ts"] for r in rows), reverse=True)
+    assert rows == served(live)

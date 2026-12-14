@@ -90,12 +90,22 @@ function drawFacilities(rows) {
   }
 }
 
-// A bridge's sensor anomaly, from the facility's top hazard. The headline is "DRILL: Bridge sensor anomaly: 0.45 g, over
-// the 0.20 g threshold" when the fixed rule fired, or "... 0.12 g vs expected under 0.04 g (model)" when only the model
-// did; the older "(threshold)" suffix still parses. Only a SENSOR top hazard counts, so a quake's reason never gets
-// this wording.
+// A facility's live sensor hazard. The top hazard is not enough: a sensor reading that raises the quake's exposure to
+// High makes the quake the top event while the bridge's own SENSOR hazard is still live, and the reading is the
+// evidence the operator wants. The hazard list already drops EXPIRED events; the check here is for a stale lookup.
+// A rerun leaves older runs live too, and the run id is a timestamp, so the greatest event id is the newest run.
+function liveSensorHazard(f) {
+  let found = f.top_kind === "SENSOR" ? lookup.hazards.get(f.top_event_id) : null;
+  if (found) return found;
+  for (const h of lookup.hazards.values())
+    if (h.kind === "SENSOR" && h.facility_id === f.facility_id && h.severity !== "EXPIRED" && (!found || h.event_id > found.event_id)) found = h;
+  return found || null;
+}
+// A bridge's sensor anomaly. The headline is "DRILL: Bridge sensor anomaly: 0.45 g, over the 0.20 g threshold" when the
+// fixed rule fired, or "... 0.12 g vs expected under 0.04 g (model)" when only the model did; the older "(threshold)"
+// suffix still parses. Only the SENSOR hazard's own headline is parsed, so a quake's reason never gets this wording.
 function sensorReason(f) {
-  const h = f.top_kind === "SENSOR" ? lookup.hazards.get(f.top_event_id) : null;
+  const h = liveSensorHazard(f);
   if (!h) return null;
   const m = /anomaly:\s*(.*?)\s*(?:\((threshold|model)\))?\s*$/i.exec(h.headline || "");
   const drill = h.is_drill || h.source === "SIMULATED";
@@ -105,9 +115,11 @@ function sensorReason(f) {
   return { text, by, drill, runId: run ? run[1] : null };
 }
 
-// Facility detail: opened by a click on a marker that has a sensor anomaly, so an Elevated bridge without a dispatch
-// card still shows why it is flagged and the reading against the model's expected band. Any other facility keeps its
-// tooltip only, and clicking one closes the panel rather than pushing the cards down for nothing.
+// Facility detail: opened by a click on a marker (or a card's "Sensor reading" button) for a facility with a live sensor
+// anomaly, so an Elevated bridge without a dispatch card still shows why it is flagged and the reading against the
+// model's expected band, and a High bridge keeps its pinned card with the reading beside it. The panel sits above the
+// cards in the side panel, so a card pin never moves it. Any other facility keeps its tooltip only, and clicking one
+// closes the panel rather than pushing the cards down for nothing.
 let selectedFacility = null, detailSeq = 0, detailSig = null, detailOpener = null;
 function selectFacility(fid) {
   const f = lookup.facilities.get(fid);
@@ -673,6 +685,15 @@ function drawDispatches(rows) {
     const head = el("div", null, "card-head");
     const top = el("div", null, "card-top");
     top.append(el("b", f?.name || g.facility_id, "card-title"), pin);
+    // The marker click is mouse only; this is the keyboard and screen-reader route to the reading for a bridge whose
+    // card is about the quake. The label names the facility because every card has one.
+    if (f && sensorReason(f)) {
+      const reading = el("button", "Sensor reading", "pin-btn sensor-btn");
+      reading.type = "button";
+      reading.setAttribute("aria-label", "Sensor reading: " + f.name);
+      reading.onclick = () => selectFacility(g.facility_id);
+      top.append(reading);
+    }
     const tags = el("div", null, "card-tags");
     tags.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
       ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit")] : []),

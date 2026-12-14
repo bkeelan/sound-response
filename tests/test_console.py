@@ -503,3 +503,32 @@ def test_the_page_has_no_forecasting_claims():
     text = "".join(p.read_text(encoding="utf-8") for p in static.iterdir() if p.suffix in (".js", ".html")).lower()
     for phrase in ("predict", "early warning", "earthquake detected"):
         assert phrase not in text
+
+
+def test_sensors_serves_several_readings_per_bridge_from_a_timeline_replay_newest_first(tmp_path):
+    from scripts import drill_timeline
+    from scripts.lightning_client import TimelineLightning
+
+    rows = [
+        json.loads(line) for line in (SENSOR_FIXTURE / "sensor_readings_scored.jsonl").read_text("utf-8").splitlines()
+    ]
+    early = [r for r in rows if r["value"]["ts"] < "2026-12-13 20:42:20"]
+    snapshots = tmp_path / "snaps"
+    for name, held in (("120000", early), ("120030", rows)):
+        (snapshots / name).mkdir(parents=True)
+        (snapshots / name / "sensor_readings_scored.jsonl").write_text(
+            "".join(json.dumps(r) + "\n" for r in held), encoding="utf-8"
+        )
+    out = tmp_path / "timeline"
+    drill_timeline.build(snapshots, out, ["120000", "120030"], date="2026-12-13", utc_offset_h=-8)
+    now = [0.0]
+    replay = TimelineLightning(out, speed=1.0, clock=lambda: now[0])
+    c = TestClient(create_app(CachedLightning(replay, ttl=0), FakeSink(out)))
+    params = {"facility_id": "F-097", "run_id": "20261213T204204"}
+    first = c.get("/api/sensors", params=params).json()
+    assert 0 < len(first) < 60 and len(first) == len({r["ts"] for r in first})
+    now[0] = 1000.0  # past the last frame
+    last = c.get("/api/sensors", params=params).json()
+    assert len(last) == 60 and len(last) > len(first)
+    assert [r["ts"] for r in last] == sorted((r["ts"] for r in last), reverse=True)
+    assert {r["run_id"] for r in last} == {"20261213T204204"} and {r["facility_id"] for r in last} == {"F-097"}
