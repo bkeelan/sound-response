@@ -6,8 +6,8 @@ Everything here is DRILL / SIMULATED data except the two public hazard feeds: th
 
 ## 0. Before you start
 
-- Prerequisites and SSO login: [README](../README.md#prerequisites).
-- Billing: note your credit balance (Billing & payment in the Confluent console). A deployment bills while it exists; see the [cost table](../README.md#clean-up-and-cost). One deploy, a 40-minute drill and teardown (about 1.5 h) used about $12 of credit in the 2026-12-11 run.
+- Prerequisites and SSO login: [Prerequisites](#prerequisites) below.
+- Billing: note your credit balance (Billing & payment in the Confluent console). A deployment bills while it exists; see [Clean up and cost](#clean-up-and-cost). One deploy, a 40-minute drill and teardown (about 1.5 h) used about $12 of credit in the 2026-12-11 run.
 - Delete any leftover Sound Response environment you don't want. Deploy refuses to create a second one (see [Deploy fails](#deploy-fails)).
 - Make the Confluent CLI fast (WSL or any machine with a long `PATH`). The CLI scans every `PATH` directory for plugins on every call. With the Windows `PATH` mounted in WSL, that makes every call, and so `uv run status`, slow. Turn plugin discovery off once (reversible; it only disables CLI plugins):
 
@@ -15,10 +15,57 @@ Everything here is DRILL / SIMULATED data except the two public hazard feeds: th
   confluent configuration update disable_plugins true
   ```
 
+### Prerequisites
+
+1. A [Confluent Cloud](https://cnfl.io/learnwithcflt) account with a payment method, so deploy can create your cluster. Add one under **[Billing & payment](https://confluent.cloud/settings/billing/payment)** → **Payment details and contacts** → **Add credit card / bank account**. Free credit is used first. Don't create a cluster: deploy does.
+2. [Git](https://git-scm.com), [uv](https://github.com/astral-sh/uv), [Terraform](https://github.com/hashicorp/terraform), and the [Confluent CLI](https://docs.confluent.io/confluent-cli/current/overview.html).
+
+    <details>
+    <summary>for Mac</summary>
+
+    No Homebrew yet? Install it from [brew.sh](https://brew.sh) first.
+
+    ```bash
+    brew install git uv
+    brew tap hashicorp/tap
+    brew install hashicorp/tap/terraform
+    brew install --cask confluent-cli
+    ```
+
+    </details>
+
+    <details>
+    <summary>for Windows</summary>
+
+    1. Open **PowerShell**: Start menu → type **PowerShell** → **Windows PowerShell**.
+    2. Install the tools. If winget asks you to accept its terms, enter `Y`.
+
+        ```powershell
+        winget install --id Git.Git -e --scope user --source winget
+        winget install --id astral-sh.uv -e --source winget
+        winget install --id Hashicorp.Terraform -e --source winget
+        winget install --id ConfluentInc.Confluent-CLI -e --source winget
+        ```
+
+    3. Close PowerShell and open a new window.
+    4. When you clone the repo later, do it in your user folder (where PowerShell opens), not OneDrive or Documents. Long paths break the install.
+
+    **Problems?**
+
+    - **`winget` is not recognized:** install [App Installer](https://apps.microsoft.com/detail/9NBLGGH4NNS1) from the Microsoft Store, then open a new PowerShell window.
+    - **winget fails with `0x8a15000f` (Data required by the source is missing):** run `Add-AppxPackage -Path https://cdn.winget.microsoft.com/cache/source.msix`, then run the installs again.
+    - **winget is blocked on your laptop:** install [Git](https://git-scm.com/downloads/win), [uv](https://docs.astral.sh/uv/getting-started/installation/), [Terraform](https://developer.hashicorp.com/terraform/install), and the [Confluent CLI](https://docs.confluent.io/confluent-cli/current/install.html) from their download pages. Unzip Terraform and the Confluent CLI into one folder, move `confluent.exe` out of its `confluent` subfolder into that folder, add the folder to your `Path` (Start menu → **Edit environment variables for your account**), then open a new PowerShell window.
+    - **Windows on Arm** (Surface Pro X, Copilot+ PCs): after you `cd sound-response`, run `uv venv --python cpython-3.12-windows-x86_64-none` once.
+
+    </details>
+
 ## 1. Deploy
 
 ```shell
-uv run deploy
+git clone https://github.com/bkeelan/sound-response.git
+cd sound-response
+confluent login       # only if you signed up to Confluent Cloud with SSO
+uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agents, Lightning Tables
 ```
 
 Deploy prints the cost reminder and applies `terraform/core` (environment, Standard cluster, Flink compute pool capped at 20 CFU (a CFU is Confluent's unit of Flink compute), service accounts, keys). It saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection to the Real-Time Context Engine (RTCE), which the agent's tool uses. Then it applies `terraform/sound-response` from [main.tf](../terraform/sound-response/main.tf):
@@ -45,7 +92,7 @@ A good result is: `All deployments completed successfully` and `Flink connection
 | `The Flink connection to RTCE was not created` | Rerun `uv run deploy`, or `uv run setup-rtce` for only that step. |
 | `This account already has a Sound Response environment: <name> (<env-id>)` | Delete the leftover in the console and rerun. To reuse it, run `uv run deploy --environment env-xxxxx`. |
 
-Rerunning deploy from the checkout that made the environment is an update, never a second environment.
+Rerunning deploy from the checkout that made the environment is an update, never a second environment. To create another on purpose, pass `--allow-second-environment`.
 
 ## 2. Check the deployment
 
@@ -88,6 +135,8 @@ Third terminal, the drill at real time (40 minutes):
 ```shell
 uv run drill --drill --auto-accept
 ```
+
+`--auto-accept` moves crews the way EOC staff would: each facility's newest card sends its recommended crew, or the alternate if that crew is busy. The console's Accept and Reject buttons write the decision of EOC staff to the `decisions` topic as a record of what was decided.
 
 Start the drill only after the agents' `dispatches` Lightning Table is ACTIVE. At startup, `--auto-accept` checks once that it can read that table. If it can't, crews follow the nearest-crew rule for the whole run and ignore the agents' dispatch cards. So the startup output must not contain `cannot read dispatches`. If it does, press Ctrl-C, run `uv run drill --drill --reset`, and start again once the table is ACTIVE.
 
@@ -135,7 +184,14 @@ Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, 
 
 ### Replay the recorded drill offline
 
-No cloud account is needed. `uv run console --fake data/drill-replay` shows one moment of the 2026-12-12 drill (T+36, after the re-plan). `uv run console --fake data/drill-timeline` plays the same drill forward from 10 seconds before the first quake to T+35:51, at 10x by default (about 3.5 minutes; `--speed 20` halves that), then holds the last frame. The status line names the drill minute on show, e.g. "Offline replay of a recorded drill — T+12:30 of 35:51, 10x — not live", and "end of recording" once it holds. The clock starts at the page's first request; restart the console to watch again. Accepts and Rejects go to `tmp/decisions.jsonl` as in the static replay.
+No cloud account is needed. `uv run console --fake data/drill-replay` shows one moment of the 2026-12-12 drill (T+36, after the re-plan). `uv run console --fake data/drill-timeline` plays the same drill forward from 10 seconds before the first quake to T+35:51, at 10x by default (about 3.5 minutes; `--speed 20` halves that), then holds the last frame. The status line names the drill minute on show, e.g. "Offline replay of a recorded drill — T+12:30 of 35:51, 10x — not live", and "end of recording" once it holds. The clock starts at the page's first request; restart the console to watch again. Accepts and Rejects go to `tmp/decisions.jsonl` as in the static replay, and the card says "Recorded locally (DRILL, offline replay, not sent to crews)". The console binds to 127.0.0.1 and has no login; keep it that way.
+
+To generate the drill's input data without a cloud account (without Flink every facility stays Normal and there are no cards or reports):
+
+```shell
+uv run drill --drill --dry-run tmp/drill-dry-run   # one JSONL file per topic
+uv run console --fake tmp/drill-dry-run
+```
 
 To rebuild the timeline, take a `uv run snapshot tmp/snaps/HHMMSS` every 30 seconds or so through a cloud drill (folder names in local wall time) and one `uv run snapshot tmp/snaps/final` after it, whose `decisions.jsonl` supplies the operator's decisions, then run this on one line (in PowerShell too):
 
@@ -199,3 +255,63 @@ uv run destroy                 # down: nothing bills afterwards
 `destroy` asks twice. Answer `y` to "Are you sure you want to proceed?". Then it asks "Also delete saved credentials in credentials.env?". Answer `N` (the default) to keep the file for the next deploy, or `y` to delete it.
 
 After `destroy`, check the Confluent console: no environment, cluster, compute pool, API keys or service accounts left. If you deployed with `--environment env-xxxxx`, destroy keeps that environment.
+
+### Clean up and cost
+
+A deployment bills while it exists; the cost of the 2026-12-11 session is in section 0. Prices are on the Confluent Cloud price list; none are quoted here.
+
+| State | What is billed |
+| --- | --- |
+| Running | Flink statements and the compute pool (per CFU-hour, where a CFU is Confluent's unit of Flink compute; the pool is capped at 20 CFU), plus the Kafka cluster. |
+| Paused (`uv run stop`) | The Kafka cluster still bills; Flink statement compute does not. |
+| Down (`uv run destroy`) | Nothing. |
+
+`uv run deploy` prints this reminder before Terraform runs.
+
+## 8. Developer tools
+
+### Real hazard feeds: one poll without producing
+
+```shell
+uv run hazard-ingest --once --dry-run tmp/hazard-dry-run
+```
+
+Makes one poll and writes `hazard_raw.jsonl` into that folder without producing anything. NWS requires a `User-Agent` header; the poller sends `sound-response-demo (contact: see repo)`, and you should put your own contact there (`USER_AGENT` in [`scripts/hazard_ingest.py`](../scripts/hazard_ingest.py)) if you run it for long. Keep it to one poll per minute (the default; the poller refuses `--interval` below 30 seconds). Seen ids are remembered in `tmp/hazard_ingest.state.json`, so a restart does not re-emit them.
+
+### Drill options
+
+```shell
+uv run drill --drill --with-road                # add the simulated road closure at T+25:00 on the drill clock
+```
+
+`--speed`, `--seed-only` and `--resume` are described in sections 3 and 4. Without `--drill` the command prints a banner and exits. `--seed` and `--now` set the seed and the start of the drill clock. The timeline is in [the data model](data-model.md#drill-clock).
+
+### Capture your own replay snapshot
+
+```shell
+uv run snapshot tmp/snap-t16      # reads the deployed Lightning Tables, as uv run console does
+uv run console --fake tmp/snap-t16
+```
+
+`snapshot` sends the console's own queries and writes one `<table>.jsonl` per table, so the replay shows what the live console showed at that moment. It writes nothing to Kafka. Use a new directory for each capture; on the drill clock, T+3:30, T+10:30, T+16 and T+40 cover the High, aftershock, re-plan and expiry states.
+
+### Test the producers against a local broker
+
+A local Kafka broker and Schema Registry (Docker Compose) test the producers (`drill`, `hazard-ingest` and the console's decisions writer) for serialization, key-format and schema-registration bugs without spending credit.
+
+```shell
+docker compose up -d       # Kafka on localhost:9092, Schema Registry on localhost:8081
+uv run local-topics        # create the 8 source topics, 1 partition each
+uv run local-smoke         # produce with --local, read every topic back, print a table
+docker compose down -v     # stop and delete the broker's data
+```
+
+Add `--local` (or set `SOUND_RESPONSE_LOCAL=1`; in PowerShell `$env:SOUND_RESPONSE_LOCAL = "1"`) to `uv run drill`, `uv run hazard-ingest` or `uv run console --fake DIR` to produce to the local broker. Flink, Lightning Tables and the agents cannot run locally, so a schema or key mismatch against the Flink DDL still only shows up on Confluent Cloud.
+
+### Run Flink SQL from the terminal
+
+```shell
+uv run flink-sql my-query.sql   # SELECT/SHOW/DESCRIBE run; CREATE/DROP/INSERT/ALTER ask first (or pass --yes)
+```
+
+Statements end with `;`. A line like `SET 'sql.snapshot.mode' = 'now';` applies to the statements after it. Statements run as the pipeline's service account, are named `cli-<timestamp>-<n>`, and any still running when the command ends is deleted so it stops billing; a pipeline you want to keep belongs in Terraform.

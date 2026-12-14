@@ -1,6 +1,7 @@
 """Poll the public USGS and NWS hazard feeds and append their features to the `hazard_raw` topic.
 
-Run `uv run hazard-ingest` (see the README, "Real hazard feeds"). Contract: docs/data-model.md.
+Run `uv run hazard-ingest` (see docs/runbook.md, "Real hazard feeds: one poll without producing").
+Contract: docs/data-model.md.
 
 Design constraints:
 - Flink never retracts a row that ages out, so this poller emits an explicit expiry row when an id leaves the feed.
