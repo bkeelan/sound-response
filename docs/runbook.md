@@ -226,6 +226,10 @@ uv run python -c "import requests; [print(s['nws_zone'], s['report']) for s in r
 uv run python -c "import requests; print(requests.get('http://127.0.0.1:8000/api/decisions').json())"
 ```
 
+### Change a table's columns
+
+Tables are created with `CREATE TABLE IF NOT EXISTS`, so a new column reaches only a fresh deploy. The `structure_telemetry` columns `source`, `is_drill` and `run_id` and the `hazard_events` column `facility_id` are examples: an environment deployed before they were added keeps the old tables, so run `uv run destroy` and deploy again (the same commands work in PowerShell).
+
 ### Edit an agent's prompt
 
 `CREATE AGENT IF NOT EXISTS` keeps an existing agent and ignores the new prompt, and a running INSERT keeps the old definition ([sql/42](../terraform/sound-response/sql/42-agent-dispatch.sql) and [sql/48](../terraform/sound-response/sql/48-agent-sitrep.sql) say so). So drop the agent, then re-apply with the statement that calls it replaced. Do it between drills. For the situation-report agent, after editing sql/48:
