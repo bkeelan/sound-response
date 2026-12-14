@@ -12,6 +12,7 @@ from scripts import drill
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "drill-golden.json"
 NOW = "2026-01-15T18:00:00Z"
 START = drill.parse_utc(NOW)
+QUAKE_1, QUAKE_2 = (drill.event_id(q, START) for q in drill.QUAKES)
 ARGS = ["--drill", "--dry-run", None, "--speed", "1000", "--seed", "42", "--now", NOW]
 
 
@@ -70,7 +71,7 @@ def test_beats(out):
     by_key = {}
     for r in rows(out, "hazard_events"):
         by_key.setdefault(r["key"], []).append(r["value"])
-    q1, q2 = by_key["DRILL-QUAKE-1"], by_key["DRILL-QUAKE-2"]
+    q1, q2 = by_key[QUAKE_1], by_key[QUAKE_2]
     assert (q1[0]["magnitude"], q1[0]["depth_km"], seconds(q1[0]["occurred_at"])) == (6.1, 25.0, 180)
     assert (q2[0]["magnitude"], seconds(q2[0]["occurred_at"])) == (5.4, 600)
     for events in (q1, q2):
@@ -80,7 +81,29 @@ def test_beats(out):
         assert events[-1]["severity"] == "EXPIRED"
         assert seconds(events[-1]["occurred_at"]) == 2400
         assert len(events) == 2
-    assert "DRILL-ROAD-1" not in by_key
+    assert not [k for k in by_key if k.startswith("DRILL-ROAD-")]
+
+
+def test_run_id_is_the_start_clock_and_safe_inside_flink_keys():
+    assert drill.run_id(START) == "20260115T1800"
+    assert drill.run_id(drill.parse_utc("2026-01-15T10:07:59-08:00")) == "20260115T1807"  # UTC whatever the offset
+    assert not set(">#|") & set(drill.run_id(START))
+
+
+def test_event_ids_are_per_run_and_keep_the_drill_prefix():
+    assert QUAKE_1 == "DRILL-QUAKE-1-20260115T1800"
+    later = START + timedelta(minutes=1)
+    assert drill.event_id(drill.QUAKES[0], later) != QUAKE_1
+    assert drill.event_id(drill.ROAD, START) == "DRILL-ROAD-1-20260115T1800"
+
+
+def test_two_runs_share_no_hazard_key(tmp_path):
+    keys = [
+        {r["key"] for r in rows(run(tmp_path / str(n), "--now", now), "hazard_events")}
+        for n, now in enumerate(("2026-01-15T18:00:00Z", "2026-01-15T19:30:00Z"))
+    ]
+    assert not keys[0] & keys[1]
+    assert all(k.startswith("DRILL-") for k in keys[0] | keys[1])
 
 
 def test_shelter_s02_drains_to_zero_by_sixteen_minutes(out):
@@ -132,7 +155,7 @@ def test_seed_only_writes_the_world_once(tmp_path):
 
 def test_road_and_auto_accept(tmp_path):
     out = run(tmp_path, "--with-road", "--auto-accept")
-    road = [r["value"] for r in rows(out, "hazard_events") if r["key"] == "DRILL-ROAD-1"]
+    road = [r["value"] for r in rows(out, "hazard_events") if r["key"] == drill.event_id(drill.ROAD, START)]
     assert [v["kind"] for v in road] == ["ROAD", "ROAD"]
     assert seconds(road[0]["occurred_at"]) == 1500
     assert road[0]["is_drill"] is True
@@ -182,7 +205,7 @@ def card(dispatch_id, crew_id, option_n=1, status="OFFERED", at_s=270, supersede
     return dict(
         dispatch_id=dispatch_id,
         facility_id=facility["facility_id"],
-        event_id="DRILL-QUAKE-1",
+        event_id=QUAKE_1,
         option_n=option_n,
         crew_id=crew_id,
         status=status,

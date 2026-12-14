@@ -30,7 +30,7 @@ def test_no_facility_flips_risk_more_than_once_per_event():
     for at, topic, key, value in drill.build_events(START, with_road=True):
         if topic == "hazard_events" and value["kind"] == "QUAKE":
             hazards.setdefault(key, []).append((at, value))
-    assert set(hazards) == {q["event_id"] for q in drill.QUAKES}
+    assert set(hazards) == {drill.event_id(q, START) for q in drill.QUAKES}
     for rows in hazards.values():
         rows.sort(key=lambda r: r[0])
         assert rows[-1][1]["severity"] == "EXPIRED"

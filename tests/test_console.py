@@ -58,7 +58,9 @@ def test_drill_is_active_after_the_quake(client):
 
 def test_hazards_carry_source_and_is_drill(client):
     hazards = client.get("/api/hazards").json()
-    assert [h["event_id"] for h in hazards] == ["DRILL-QUAKE-1"]
+    assert [h["event_id"] for h in hazards] == [
+        drill.event_id(drill.QUAKES[0], drill.parse_utc("2026-01-15T18:00:00Z"))
+    ]
     assert (hazards[0]["source"], hazards[0]["is_drill"], hazards[0]["magnitude"]) == ("SIMULATED", True, 6.1)
 
 

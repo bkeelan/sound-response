@@ -31,6 +31,7 @@ SOURCE = "SIMULATED"
 FACILITIES_CSV = Path(__file__).resolve().parent.parent / "data" / "facilities.csv"
 
 # Epicenters: ~12 km SW of Tacoma and ~8 km NE of Olympia (fictional offsets from the real city centers).
+# `event_id` is the scenario's name for the hazard; the id on the wire is `event_id(spec, start)`, which adds the run.
 QUAKES = [
     dict(
         event_id="DRILL-QUAKE-1",
@@ -76,6 +77,22 @@ FALLBACK_AFTER_WALL_S = 240
 
 SHELTER_CAPACITY = [120, 80, 150, 60]
 CREW_TYPES = ["STRUCTURAL", "UTILITY", "MEDICAL", "STRUCTURAL", "UTILITY"]  # 5 per depot, 20 crews
+
+
+def run_id(start: datetime) -> str:
+    """The drill's start clock to the minute, UTC. Derived from `--now`, so a given start always gives the same id.
+
+    It names a run in event ids and telemetry rows and ends up inside Flink keys that join parts with `>`, `#` and
+    `|`, so it must never contain them. Two runs started in the same minute share an id.
+    """
+    return start.astimezone(timezone.utc).strftime("%Y%m%dT%H%M")
+
+
+def event_id(spec: dict, start: datetime) -> str:
+    """Hazard key for one run. A fixed id would make a second drill on the same environment collide with the first
+    run's rows (dispatch cards and exposure are keyed by event id), so each run gets its own set. Keeps the DRILL-
+    prefix that marks every simulated id."""
+    return f"{spec['event_id']}-{run_id(start)}"
 
 
 def parse_utc(value: str) -> datetime:
@@ -435,8 +452,9 @@ class CrewDriver:
                 self.start.isoformat(),
             )
             return None
-        # event_ids are fixed (DRILL-QUAKE-1), so cards from an earlier run match; drop anything older than this
-        # run. Filtered here, not in SQL: Lightning's TIMESTAMP-vs-string comparison is unverified.
+        # Event ids carry the run, but a rerun with the same --now minute reuses them, so cards from an earlier run
+        # can still match; drop anything older than this run. Filtered here, not in SQL: Lightning's
+        # TIMESTAMP-vs-string comparison is unverified.
         if at < self.start:
             self._warn_once(
                 ("ts", card_id),
@@ -538,7 +556,7 @@ class CrewDriver:
         # Fallback per quake: no card for that quake's event yet, so the agent is off or slow. Wall time because the
         # agent and Lightning's once-a-minute commit are wall latency; a card for quake 1 says nothing about quake 2.
         for quake in QUAKES:
-            eid = quake["event_id"]
+            eid = event_id(quake, self.start)
             if (
                 eid in self.quake_wall
                 and eid not in self.events_with_cards
@@ -619,7 +637,7 @@ def build_events(
                 (
                     start + timedelta(seconds=spec["at_s"]),
                     "hazard_events",
-                    spec["event_id"],
+                    event_id(spec, start),
                     hazard_row(spec, start, kind, False),
                 )
             )
@@ -628,7 +646,7 @@ def build_events(
                 (
                     start + timedelta(seconds=END_S),
                     "hazard_events",
-                    spec["event_id"],
+                    event_id(spec, start),
                     hazard_row(spec, start, kind, True),
                 )
             )
