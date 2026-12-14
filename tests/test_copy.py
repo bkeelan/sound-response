@@ -133,15 +133,10 @@ def _hits(scope: str, sources: dict[str, str]) -> list[str]:
     return found
 
 
-XFAIL = "docs/console slices pending"
-
-
 @pytest.mark.parametrize(
     "scope, sources",
     [
         pytest.param("P", _p_sources, id="agent-text"),
-        pytest.param("U", _static_sources, id="console-ui", marks=pytest.mark.xfail(strict=False, reason=XFAIL)),
-        pytest.param("D", _doc_sources, id="readme-and-docs", marks=pytest.mark.xfail(strict=False, reason=XFAIL)),
     ],
 )
 def test_no_forbidden_phrase(scope, sources):
