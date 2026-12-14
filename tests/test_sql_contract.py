@@ -582,14 +582,14 @@ def test_sensor_hazard_headline_has_exactly_the_two_documented_forms():
     headline = " ".join(_final_select(_sensor_hazards())["headline"].split())
     assert headline.startswith("CONCAT( CASE WHEN is_drill THEN 'DRILL: ' ELSE '' END, 'Bridge sensor anomaly: ', ")
     assert "CAST(CAST(accel_g AS DECIMAL(10, 2)) AS STRING)" in headline
-    # Rule-flagged: the threshold, never the model's bound (and so never labelled model).
-    assert "WHEN by_rule THEN ' g, over the 0.20 g threshold'" in headline
+    # Rule-flagged: the alarm level, never the model's bound (and so never labelled model).
+    assert "WHEN by_rule THEN ' g, above the 0.20 g alarm level'" in headline
     # Model-only: the bound, two decimals, labelled model.
     assert (
-        "ELSE CONCAT(' g vs expected under ', CAST(CAST(upper_bound AS DECIMAL(10, 2)) AS STRING), ' g (model)')"
-        in headline
+        "ELSE CONCAT(' g, above its normal band of under ', CAST(CAST(upper_bound AS DECIMAL(10, 2)) AS STRING), "
+        "' g (model)')" in headline
     )
-    assert "threshold'" not in headline.split("ELSE CONCAT")[1] and "COALESCE" not in headline
+    assert "alarm level" not in headline.split("ELSE CONCAT")[1] and "COALESCE" not in headline
     assert code.count("DECIMAL(10, 2)") == 2
 
 
@@ -677,7 +677,9 @@ def test_dispatch_task_quotes_the_sensor_reading_only_when_there_is_one():
     sql = " ".join(_code((SQL_DIR / "44-insert-dispatches.sql").read_text(encoding="utf-8")).split())
     literal = (
         "CASE WHEN f.detail IS NOT NULL THEN CONCAT('; sensor=', f.detail, "
-        "'. WHY quotes this reading and its stated limit') ELSE '' END"
+        "'. WHY is one short sentence for a recommended post-earthquake inspection of this bridge: "
+        "quote the reading in g against the normal band for that bridge, "
+        "or against the 0.20 g alarm level when the fixed rule fired') ELSE '' END"
     )
     assert literal in sql
     assert "'; is_drill=', CASE WHEN f.is_drill THEN 'true' ELSE 'false' END" in sql

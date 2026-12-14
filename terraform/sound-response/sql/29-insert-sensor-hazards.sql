@@ -7,7 +7,7 @@
 -- A flagged reading is by_ml (the model's upward anomaly) or by_rule (accel_g over 0.2 g), both from
 -- sensor_readings_scored. Upward only: once a spike enters the model's training window its bounds widen and the return to
 -- normal can fall below lower_bound; a drop in shaking is not a hazard and would raise a second alert per episode.
--- The headline states the threshold whenever the rule fired, even if the model flagged the same reading, and names the
+-- The headline states the alarm level whenever the rule fired, even if the model flagged the same reading, and names the
 -- model's bound only for a reading the rule did not flag: a reading the rule caught is never presented as detected by
 -- the model, and a reading with no model bound (warm-up) never shows one.
 --
@@ -72,8 +72,8 @@ SELECT
     'Bridge sensor anomaly: ',
     CAST(CAST(accel_g AS DECIMAL(10, 2)) AS STRING),
     CASE
-      WHEN by_rule THEN ' g, over the 0.20 g threshold'
-      ELSE CONCAT(' g vs expected under ', CAST(CAST(upper_bound AS DECIMAL(10, 2)) AS STRING), ' g (model)')
+      WHEN by_rule THEN ' g, above the 0.20 g alarm level'
+      ELSE CONCAT(' g, above its normal band of under ', CAST(CAST(upper_bound AS DECIMAL(10, 2)) AS STRING), ' g (model)')
     END) AS headline,
   ts + INTERVAL '15' MINUTE AS expires_at,
   facility_id
