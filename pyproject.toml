@@ -46,6 +46,7 @@ local-smoke = "scripts.local_smoke:main"
 flink-sql = "scripts.flink_sql:main"
 stop = "scripts.stop:main"
 status = "scripts.status:main"
+sensor-sim = "scripts.sensor_sim:main"
 
 [project.urls]
 Repository = "https://github.com/bkeelan/sound-response"
