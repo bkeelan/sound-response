@@ -169,7 +169,7 @@ The counts include both risk rules. At T+3 there are 23 HIGH: 14 facilities have
 
 HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093. At T+10 add F-078, F-079, F-082, F-083.
 
-Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from `DRILL-QUAKE-1` to `DRILL-QUAKE-2`.
+Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from the first quake's event id to the second's. Event ids end in the run id, the drill start to the minute in UTC (`DRILL-QUAKE-1-20260115T1800`), so a second drill on the same deployment gets its own rows and cards.
 
 ### What the operator sees
 

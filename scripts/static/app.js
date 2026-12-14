@@ -50,8 +50,8 @@ function readableReason(text) {
       ? id : `${lookup.shelters.get(id).name} (${id})`)
     .replace(/\bcriticality-([123])\b/gi, (m, n) => PRIORITY_WORDS[n]);
 }
-// When the hazard row is gone (an expired drill event), the id still says which event: "DRILL-QUAKE-1" -> "Quake 1".
-const eventLabel = (id) => { const t = String(id).replace(/^DRILL-/, "").replace(/[-_]+/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+// When the hazard row is gone (an expired drill event), the id still says which event: "DRILL-QUAKE-1-20260115T180000" -> "Quake 1".
+const eventLabel = (id) => { const t = String(id).replace(/^DRILL-/, "").replace(/-\d{8}T\d{4}(?:\d{2})?$/, "").replace(/[-_]+/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
 const clock = (t) => new Date(t).toISOString().slice(11, 19) + " UTC";
 // Name lookups refreshed every poll, so cards and tooltips read as names rather than IDs.
 const lookup = { facilities: new Map(), shelters: new Map(), crews: new Map(), hazards: new Map() };

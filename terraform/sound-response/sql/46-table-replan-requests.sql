@@ -1,8 +1,8 @@
 -- The re-plan work queue: the first version of each stale_dispatches row, one per stale card. Append-only, because
 -- AI_RUN_AGENT (47) needs an append-only input, and a plain append table read directly is the shape 44 runs.
 --
--- `key` = stale card key || '#R1' (e.g. F-055>DRILL-QUAKE-1#R1): the agent's request_id and the prefix of the new
--- option keys (F-055>DRILL-QUAKE-1#R1-O1). '#' never occurs in a facility or event id, so it cannot collide with an
+-- `key` = stale card key || '#R1' (e.g. F-055>DRILL-QUAKE-1-20260115T180000#R1): the agent's request_id and the prefix of the new
+-- option keys (F-055>DRILL-QUAKE-1-20260115T180000#R1-O1). '#' never occurs in a facility or event id, so it cannot collide with an
 -- original card. stale_key is the original card key, whose '-O1'/'-O2' rows 47 marks SUPERSEDED.
 -- A second re-plan of the same card would be keyed '#R2' from the '#R1' card (not built: 45 skips re-planned cards).
 -- source and is_drill follow the card's event (DRILL invariant).
