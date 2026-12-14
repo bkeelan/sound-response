@@ -1,7 +1,7 @@
 {
  "hazard_events": [
   {
-   "key": "DRILL-QUAKE-1-20260115T1800",
+   "key": "DRILL-QUAKE-1-20260115T180000",
    "value": {
     "occurred_at": "2026-01-15T18:03:00.000Z",
     "kind": "QUAKE",
@@ -21,7 +21,7 @@
    }
   },
   {
-   "key": "DRILL-QUAKE-2-20260115T1800",
+   "key": "DRILL-QUAKE-2-20260115T180000",
    "value": {
     "occurred_at": "2026-01-15T18:10:00.000Z",
     "kind": "QUAKE",
@@ -41,7 +41,7 @@
    }
   },
   {
-   "key": "DRILL-QUAKE-1-20260115T1800",
+   "key": "DRILL-QUAKE-1-20260115T180000",
    "value": {
     "occurred_at": "2026-01-15T18:40:00.000Z",
     "kind": "QUAKE",
@@ -61,7 +61,7 @@
    }
   },
   {
-   "key": "DRILL-QUAKE-2-20260115T1800",
+   "key": "DRILL-QUAKE-2-20260115T180000",
    "value": {
     "occurred_at": "2026-01-15T18:40:00.000Z",
     "kind": "QUAKE",
@@ -81,7 +81,7 @@
    }
   },
   {
-   "key": "DRILL-SENSOR-20260115T1800-F-065",
+   "key": "DRILL-SENSOR-20260115T180000-F-065",
    "value": {
     "occurred_at": "2026-01-15T18:40:00.000Z",
     "kind": "SENSOR",
@@ -99,7 +99,7 @@
    }
   },
   {
-   "key": "DRILL-SENSOR-20260115T1800-F-070",
+   "key": "DRILL-SENSOR-20260115T180000-F-070",
    "value": {
     "occurred_at": "2026-01-15T18:40:00.000Z",
     "kind": "SENSOR",
@@ -117,7 +117,7 @@
    }
   },
   {
-   "key": "DRILL-SENSOR-20260115T1800-F-071",
+   "key": "DRILL-SENSOR-20260115T180000-F-071",
    "value": {
     "occurred_at": "2026-01-15T18:40:00.000Z",
     "kind": "SENSOR",
@@ -132,6 +132,24 @@
     "headline": "DRILL: ended. Simulated sensor anomaly at Quill Bridge",
     "expires_at": "2026-01-15T18:40:00.000Z",
     "facility_id": "F-071"
+   }
+  },
+  {
+   "key": "DRILL-SENSOR-20260115T180000-F-097",
+   "value": {
+    "occurred_at": "2026-01-15T18:40:00.000Z",
+    "kind": "SENSOR",
+    "source": "SIMULATED",
+    "is_drill": true,
+    "lat": 46.9524,
+    "lon": -122.6602,
+    "magnitude": null,
+    "depth_km": null,
+    "severity": "EXPIRED",
+    "nws_zones": null,
+    "headline": "DRILL: ended. Simulated sensor anomaly at Driftwood Bridge",
+    "expires_at": "2026-01-15T18:40:00.000Z",
+    "facility_id": "F-097"
    }
   }
  ],
@@ -572,44 +590,44 @@
    0.025,
    0.012,
    0.024,
-   0.018,
+   0.128,
+   0.096,
+   0.09,
+   0.023,
+   0.012,
    0.022,
+   0.017,
+   0.019,
    0.026,
+   0.015,
+   0.022,
+   0.014,
+   0.011,
+   0.019,
+   0.013,
+   0.029,
+   0.03,
    0.026,
    0.024,
-   0.018,
-   0.022,
-   0.015,
    0.025,
-   0.029,
-   0.014,
    0.02,
-   0.017,
-   0.015,
    0.019,
-   0.01,
-   0.03,
    0.014,
-   0.012,
-   0.013,
-   0.021,
-   0.029,
-   0.017,
-   0.014,
-   0.018,
-   0.018,
+   0.026,
+   0.022,
    0.022,
    0.027,
-   0.019,
-   0.013,
+   0.015,
+   0.024,
+   0.029,
+   0.012,
+   0.028,
+   0.016,
+   0.021,
+   0.027,
    0.011,
-   0.013,
-   0.01,
-   0.018,
-   0.014,
-   0.027,
-   0.027,
-   0.011
+   0.017,
+   0.021
   ],
   "F-109": [
    0.021,
