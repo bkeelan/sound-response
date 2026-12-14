@@ -40,6 +40,14 @@ locals {
     "sql.current-database" = local.database
   }
 
+  # The producer writes every telemetry record to one partition, so most buckets of structure_telemetry and of
+  # sensor_readings_scored stay empty and would hold the watermark back forever. Idle detection is configurable per
+  # statement (`sql.tables.scan.idle-timeout`, a Duration, default 0 ms = disabled, "Setting this value to 0 disables
+  # idleness detection": https://docs.confluent.io/cloud/current/flink/reference/statements/set.html). Set it
+  # explicitly here: the statements ignore later property changes, so a default we guessed wrong could not be fixed
+  # by editing main.tf.
+  sensor_sql_props = merge(local.sql_props, { "sql.tables.scan.idle-timeout" = "10 s" })
+
   source_tables = {
     hazard_raw          = "sql/20-source-hazard-raw.sql"
     hazard_events       = "sql/21-source-hazard-events.sql"
@@ -69,7 +77,12 @@ locals {
   sitrep_lightning_topics = var.enable_lightning ? {
     sitreps = "Situation-report agent's current report per NWS zone, with the counts it was written from, source and is_drill. Simulated when is_drill is true. Order by written_at DESC and take the first row per key."
   } : {}
-  lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics)
+  # Own resource for the same reason: the anomaly model is optional to the core drill, so a failed scored table or
+  # scoring statement must not block `served` or the dispatch INSERTs.
+  sensor_lightning_topics = var.enable_lightning ? {
+    sensor_readings_scored = "Bridge sensor readings (accel_g) with the model's expected band (forecast_value, upper_bound) and which flag fired (by_ml, by_rule), source, is_drill and run_id. Append-only: query one facility_id and run_id, newest ts first."
+  } : {}
+  lightning_topics = merge(local.pipeline_lightning_topics, local.sitrep_lightning_topics, local.sensor_lightning_topics)
 }
 
 # --- Source tables ----------------------------------------------------------
@@ -248,6 +261,78 @@ resource "confluent_rtce_topic" "served" {
     confluent_flink_statement.dispatches,
     terraform_data.dispatches_wait,
   ]
+}
+
+# ===========================================================================
+# Bridge sensor readings scored by the anomaly model (sql/29)
+#
+# Table -> 60 s catalog wait -> INSERT scoring structure_telemetry. The table is append-only so that the flagging
+# statement can run an OVER over it; it has its own Lightning Table (below) for the console's reading-vs-band chart.
+# ===========================================================================
+
+resource "confluent_flink_statement" "sensor_readings_scored" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-table-sensor-readings-scored"
+  statement      = file("${path.module}/sql/29-table-sensor-readings-scored.sql")
+  properties     = local.sql_props
+  lifecycle { ignore_changes = [properties] }
+}
+
+resource "terraform_data" "sensor_readings_scored_wait" {
+  triggers_replace = [confluent_flink_statement.sensor_readings_scored.id]
+
+  provisioner "local-exec" {
+    command = "uv run python -c \"import time; time.sleep(60)\""
+  }
+}
+
+resource "confluent_flink_statement" "insert_sensor_readings_scored" {
+  organization { id = data.confluent_organization.main.id }
+  environment { id = local.core.confluent_environment_id }
+  compute_pool { id = local.core.confluent_flink_compute_pool_id }
+  principal { id = local.core.app_manager_service_account_id }
+  rest_endpoint = local.rest_endpoint
+  credentials {
+    key    = local.core.app_manager_flink_api_key
+    secret = local.core.app_manager_flink_api_secret
+  }
+
+  statement_name = "sound-insert-sensor-readings-scored"
+  statement      = file("${path.module}/sql/29-insert-sensor-readings-scored.sql")
+  properties     = local.sensor_sql_props
+  lifecycle { ignore_changes = [properties] }
+
+  depends_on = [
+    confluent_flink_statement.source,
+    terraform_data.catalog_wait,
+    confluent_flink_statement.sensor_readings_scored,
+    terraform_data.sensor_readings_scored_wait,
+  ]
+}
+
+# Own Lightning resource, not `served`: nothing waits on it (the console reads it, no statement does), so a failed scored
+# table or scoring statement cannot hold back the dispatch INSERTs or the situation reports.
+resource "confluent_rtce_topic" "sensor_readings_scored" {
+  for_each = local.sensor_lightning_topics
+
+  cloud       = "AWS"
+  region      = local.core.cloud_region
+  topic_name  = each.key
+  description = each.value
+
+  environment { id = local.core.confluent_environment_id }
+  kafka_cluster { id = local.core.confluent_kafka_cluster_id }
+
+  depends_on = [confluent_flink_statement.sensor_readings_scored, terraform_data.sensor_readings_scored_wait]
 }
 
 # ===========================================================================
