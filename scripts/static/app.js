@@ -50,8 +50,17 @@ function readableReason(text) {
       ? id : `${lookup.shelters.get(id).name} (${id})`)
     .replace(/\bcriticality-([123])\b/gi, (m, n) => PRIORITY_WORDS[n]);
 }
-// When the hazard row is gone (an expired drill event), the id still says which event: "DRILL-QUAKE-1-20260115T180000" -> "Quake 1".
-const eventLabel = (id) => { const t = String(id).replace(/^DRILL-/, "").replace(/-\d{8}T\d{4}(?:\d{2})?$/, "").replace(/[-_]+/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); };
+// When the hazard row is gone (an expired drill event), the id still says which event: "DRILL-QUAKE-1-20260115T1800" -> "Quake 1".
+// Sensor anomaly ids carry the run and the facility: "DRILL-SENSOR-20261213T2042-F-097". The run is a timestamp, so
+// the facility id (letter, dash, digits) is whatever follows it. The run is yyyyMMddTHHmmss; older ids carry HHmm only.
+const SENSOR_ID = /^(?:DRILL-)?SENSOR-([^-]+)-(.+)$/;
+const sensorLabel = (id) => { const m = SENSOR_ID.exec(String(id)); return m ? `Bridge sensor anomaly at ${facilityName(m[2])}` : null; };
+const eventLabel = (id) => {
+  const s = sensorLabel(id); if (s) return s;
+  const t = String(id).replace(/^DRILL-/, "").replace(/-\d{8}T\d{4}(?:\d{2})?$/, "").replace(/[-_]+/g, " ").toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1);
+};
+const KIND_LABELS = { SENSOR: "bridge sensor anomaly" };
+const kindLabel = (kind) => KIND_LABELS[kind] || words(kind);
 const clock = (t) => new Date(t).toISOString().slice(11, 19) + " UTC";
 // Name lookups refreshed every poll, so cards and tooltips read as names rather than IDs.
 const lookup = { facilities: new Map(), shelters: new Map(), crews: new Map(), hazards: new Map() };
@@ -74,10 +83,111 @@ function drawFacilities(rows) {
   for (const f of rows) {
     const m = L.circleMarker([f.lat, f.lon], { radius: RISK_RADIUS[f.risk] || 5, color: "#fff", weight: 1,
       fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9, pane: "facilities" });
-    m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
-    m.on("click", () => pinFacility(f.facility_id));
+    const why = sensorReason(f);
+    m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}${why ? " \u2014 " + why.text : ""}`);
+    m.on("click", () => { pinFacility(f.facility_id); selectFacility(f.facility_id); }); // pinFacility ignores a facility with no card
     m.addTo(layers.facilities);
   }
+}
+
+// A bridge's sensor anomaly, from the facility's top hazard. The headline is "DRILL: Bridge sensor anomaly: 0.45 g, over
+// the 0.20 g threshold" when the fixed rule fired, or "... 0.12 g vs expected under 0.04 g (model)" when only the model
+// did; the older "(threshold)" suffix still parses. Only a SENSOR top hazard counts, so a quake's reason never gets
+// this wording.
+function sensorReason(f) {
+  const h = f.top_kind === "SENSOR" ? lookup.hazards.get(f.top_event_id) : null;
+  if (!h) return null;
+  const m = /anomaly:\s*(.*?)\s*(?:\((threshold|model)\))?\s*$/i.exec(h.headline || "");
+  const drill = h.is_drill || h.source === "SIMULATED";
+  const text = `${RISK_WORDS[f.risk] || words(f.risk)} - ${kindLabel(h.kind)}${drill ? " (DRILL)" : ""}${m && m[1] ? ", " + m[1] : ""}`;
+  const run = SENSOR_ID.exec(String(h.event_id));
+  const by = m?.[2]?.toLowerCase() ?? (/\bthreshold\b/i.test(m?.[1] ?? "") ? "threshold" : null);
+  return { text, by, drill, runId: run ? run[1] : null };
+}
+
+// Facility detail: opened by a click on a marker that has a sensor anomaly, so an Elevated bridge without a dispatch
+// card still shows why it is flagged and the reading against the model's expected band. Any other facility keeps its
+// tooltip only, and clicking one closes the panel rather than pushing the cards down for nothing.
+let selectedFacility = null, detailSeq = 0, detailSig = null, detailOpener = null;
+function selectFacility(fid) {
+  const f = lookup.facilities.get(fid);
+  if (!f || !sensorReason(f)) { closeFacilityDetail(false); return; }
+  if (selectedFacility !== fid) detailOpener = document.activeElement;
+  selectedFacility = fid; detailSig = null;
+  drawFacilityDetail(true);
+}
+// Focus returns to where it was (the map when that element is gone), so Esc or Close never strands a keyboard user.
+function closeFacilityDetail(refocus = true) {
+  const had = selectedFacility != null;
+  selectedFacility = null; detailSig = null; detailSeq++;
+  $("facility-detail").hidden = true;
+  if (had && refocus) { const back = detailOpener?.isConnected ? detailOpener : map.getContainer(); back.focus?.({ preventScroll: true }); }
+  detailOpener = null;
+}
+const SVG = "http://www.w3.org/2000/svg";
+function svg(tag, attrs, text) {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  if (text != null) n.textContent = text;
+  return n;
+}
+// Rows arrive newest first; the line runs oldest to newest. Colours come from CSS classes so light and dark both work,
+// and an anomalous reading is also a larger square, never colour alone.
+function sensorChart(rows) {
+  const pts = rows.slice().reverse().filter((r) => r.accel_g != null);
+  const W = 340, H = 120, L = 34, R = 6, T = 8, B = 16;
+  const top = Math.max(0.01, ...pts.map((r) => Math.max(r.accel_g, r.upper_bound ?? 0))) * 1.1;
+  const x = (i) => L + (pts.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (pts.length - 1));
+  const y = (v) => T + (1 - v / top) * (H - T - B);
+  const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "sensor-chart", role: "img",
+    "aria-label": `Sensor reading in g against the model's expected upper bound, ${pts.length} readings` });
+  g.append(svg("line", { x1: L, y1: y(0), x2: W - R, y2: y(0), class: "axis" }),
+    svg("text", { x: L - 3, y: y(0) + 3, class: "tick", "text-anchor": "end" }, "0"),
+    svg("text", { x: L - 3, y: y(top) + 8, class: "tick", "text-anchor": "end" }, top.toFixed(2) + " g"));
+  const banded = pts.map((r, i) => [i, r]).filter(([, r]) => r.upper_bound != null);
+  if (banded.length) {
+    const edge = banded.map(([i, r]) => `${x(i)},${y(r.upper_bound)}`);
+    g.append(svg("polygon", { class: "band", points: `${x(banded[0][0])},${y(0)} ${edge.join(" ")} ${x(banded.at(-1)[0])},${y(0)}` }),
+      svg("polyline", { class: "bound", points: edge.join(" ") }));
+  }
+  g.append(svg("polyline", { class: "reading", points: pts.map((r, i) => `${x(i)},${y(r.accel_g)}`).join(" ") }));
+  // A line needs two points; a lone first reading would otherwise draw nothing.
+  if (pts.length === 1) g.append(svg("circle", { class: "reading-dot", cx: x(0), cy: y(pts[0].accel_g), r: 2.5 }));
+  pts.forEach((r, i) => {
+    if (!(r.by_ml || r.by_rule)) return;
+    g.append(svg("rect", { class: "flag", x: x(i) - 3, y: y(r.accel_g) - 3, width: 6, height: 6 }));
+  });
+  return g;
+}
+async function drawFacilityDetail(takeFocus = false) {
+  const box = $("facility-detail"), f = lookup.facilities.get(selectedFacility), why = f && sensorReason(f);
+  if (!why) { if (selectedFacility != null) closeFacilityDetail(false); else box.hidden = true; return; } // the anomaly cleared
+  const seq = ++detailSeq;
+  let rows = [];
+  try { rows = await get(`/api/sensors?facility_id=${encodeURIComponent(f.facility_id)}${why.runId ? "&run_id=" + encodeURIComponent(why.runId) : ""}`); }
+  catch (e) { /* secondary: the reason still shows without a chart */ }
+  if (seq !== detailSeq) return; // a newer selection, close or poll owns the box
+  // The 5 s poll refetches, but a rebuild would drop focus from the Close button and reset the operator's reading place.
+  const sig = JSON.stringify([f.facility_id, f.risk, why.text, why.by, rows.length, rows[0]?.ts, rows[0]?.accel_g]);
+  if (sig === detailSig && !box.hidden) return;
+  detailSig = sig;
+  const close = el("button", "Close", "pin-btn"); close.type = "button"; close.onclick = () => closeFacilityDetail();
+  const head = el("h2"); head.append(`${f.name} `, ...drillTag(f));
+  const body = [head, el("p", `${FACILITY_TYPES[f.type] || f.type} \u00b7 risk ${RISK_WORDS[f.risk] || words(f.risk)}`, "by")];
+  if (why) {
+    body.push(el("p", why.text, "sensor-reason"));
+    if (why.by) body.push(el("p", why.by === "model" ? "Flagged by the model's expected band" : "Flagged by a fixed threshold", "by"));
+    if (rows.length) {
+      body.push(sensorChart(rows));
+      const key = el("p", null, "by sensor-key");
+      key.append(el("span", "Reading", "k-reading"), " ", el("span", "Expected upper bound", "k-bound"), " ", el("span", "Flagged reading", "k-flag"));
+      body.push(key);
+    } else body.push(el("p", "No scored readings for this run yet.", "by"));
+  }
+  body.push(close);
+  box.replaceChildren(...body);
+  box.hidden = false;
+  if (takeFocus) box.focus({ preventScroll: true });
 }
 
 // Same exposure rule as the data model: radius_km = 10 ^ (0.5 * magnitude - 1.55).
@@ -165,7 +275,7 @@ function setZoneFocus(code) {
 }
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || e.defaultPrevented || e.target.closest?.("input, select, textarea")) return;
-  if (focus.pinned) setPinned(null); else if (zoneFocus) setZoneFocus(null);
+  if (selectedFacility != null) closeFacilityDetail(); else if (focus.pinned) setPinned(null); else if (zoneFocus) setZoneFocus(null);
 });
 // A facility without a card keeps its tooltip and nothing else. The card is found in the DOM, not in the data, so
 // "has a card" means what the operator can see.
@@ -566,7 +676,7 @@ function drawDispatches(rows) {
     const tags = el("div", null, "card-tags");
     tags.append(...(g.rows.some((d) => d.is_drill) ? [el("span", "DRILL", "drill-tag")] : []),
       ...(f ? [chip("Priority: " + (PRIORITY_WORDS[f.criticality] || f.criticality), "crit")] : []),
-      ...(events.size > 1 ? [chip(hazard?.magnitude != null ? `M${hazard.magnitude} ${words(hazard.kind)}` : eventLabel(g.event_id), "event")] : []),
+      ...(events.size > 1 ? [chip(hazard?.magnitude != null ? `M${hazard.magnitude} ${kindLabel(hazard.kind)}` : eventLabel(g.event_id), "event")] : []),
       // Type and head count wrap as one unit, so a line break never splits "Clinic" from its people.
       ...(f ? [el("span", null, "facts")] : []).map((x) => (x.append(chip(FACILITY_TYPES[f.type] || f.type, "type"),
         ...(f.occupancy ? [" \u00b7 ", el("span", `${f.occupancy.toLocaleString("en-US")} people`, "meta")] : [])), x)),
@@ -707,7 +817,7 @@ async function poll() {
     lookup.crews = new Map(crews.map((c) => [c.crew_id, c]));
     lookup.hazards = new Map(hazards.map((h) => [h.event_id, h]));
     drawFacilities(state); drawZones(zones); drawHazards(hazards); drawShelters(shelters); drawCrews(crews);
-    drawDispatches(dispatches); drawHeadline(state, zones, crews, shelters, dispatches);
+    drawDispatches(dispatches); drawHeadline(state, zones, crews, shelters, dispatches); drawFacilityDetail();
     $("drill-banner").hidden = !drill.active;
     $("attribution").hidden = !hazards.some((h) => !h.is_drill && h.source !== "SIMULATED");
     // The newest timestamp in the data, not the browser clock: it shows how stale the once-a-minute Flink commit is.

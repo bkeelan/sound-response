@@ -52,6 +52,8 @@ LATEST_BY = {
     "sitreps": "written_at",
     "decisions": "decided_at",
 }
+# Readings charted per facility; well under Lightning's 200-row cap, which also bounds the run lookup below.
+SENSOR_POINTS = 60
 # A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
 STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
 
@@ -167,6 +169,28 @@ def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
     @app.get("/api/state")
     def state():
         return [_facility_id(r) for r in latest("facility_state")]
+
+    @app.get("/api/sensors")
+    def sensors(facility_id: str, run_id: str | None = None):
+        # The page always passes run_id (parsed from the hazard id). Without it the newest run by ts wins, which is a
+        # convenience for ad-hoc calls, not something the page relies on.
+        # Append-only table, so the newest rows are the chart, not a newest-version-per-key collapse. Secondary data
+        # like sitreps: the page draws the chart beside a risk it already knows, so a missing table or a failed read
+        # is an empty chart, never an error banner.
+        try:
+            found = rows(
+                "sensor_readings_scored",
+                optional=True,
+                where=[("facility_id", "=", facility_id)] + ([("run_id", "=", run_id)] if run_id else []),
+                order=("ts", "DESC"),
+            )
+        except HTTPException:
+            return []
+        if not run_id and found:
+            # Without a run, the newest reading's run: a drill re-run must not blend into the previous one's line.
+            run_id = found[0].get("run_id")
+            found = [r for r in found if r.get("run_id") == run_id]
+        return found[:SENSOR_POINTS]
 
     @app.get("/api/zones")
     def zones():

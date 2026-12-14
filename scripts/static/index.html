@@ -18,6 +18,7 @@
   <main>
     <div id="map" role="region" aria-label="Map of facilities, crews and shelters"></div>
     <aside aria-label="Dispatch recommendations">
+      <section id="facility-detail" aria-label="Facility detail" tabindex="-1" hidden></section>
       <section id="briefings"><details open><summary><h2>Zone briefings</h2></summary><p class="by">Situation-report agent (Claude): one line per zone from Flink&rsquo;s zone facts, no tools</p><div id="zones"></div></details></section>
       <section><h2>Agent recommendations</h2><p class="by">Dispatch agent (Claude): reads live shelter space through the Real-Time Context Engine and proposes crews</p><div id="dispatches" tabindex="-1"></div></section>
     </aside>
