@@ -5,7 +5,7 @@
 > [!IMPORTANT]
 > **DRILL / SIMULATED.** Fictional emergency operations center, facilities, crews and shelters; only the USGS and NWS feeds are real. Nothing leaves the demo; not for real emergency decisions.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animation of the Sound Response console replaying the 2026-12-14 DRILL (simulated): the simulated sensor chart for Driftwood Bridge shows a reading of 0.13 g above its normal band of under 0.04 g, the bridge is raised to High, and its recommendation card for a post-earthquake inspection waits for EOC staff to accept or reject."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/drill-dark.gif"><img src="docs/images/drill.gif" alt="Animation of the Sound Response console replaying the 2026-12-14 DRILL (simulated): a simulated earthquake turns 24 facilities High, the simulated sensor chart for Driftwood Bridge shows 0.13 g above its normal band of under 0.04 g, zone briefings appear, the dispatch agent drafts cards with Driftwood Bridge first, clicking a zone focuses the map and its cards, a card is re-planned after shelter S-02 fills, and EOC staff accept a card"></picture>
 
 What runs in Confluent Cloud, and what this project does with it:
 - **A plan that re-plans when a shelter fills.** When a shelter fills, Flink finds every card that still sends people there ([sql/45](terraform/sound-response/sql/45-insert-stale-dispatches.sql)) and asks the dispatch agent again. The agent reads live shelter space from Lightning Tables through the Real-Time Context Engine (MCP) and drafts a new recommendation card: under 2 minutes in the drill ([recording](#replan-recording)).
@@ -134,9 +134,9 @@ The scripted drill (seed 42, real-time speed: one drill minute per minute) seeds
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/console-overview-dark.png"><img src="docs/images/console-overview.png" alt="Dispatch console during an earthquake DRILL: map with large red High-risk markers inside two dashed DRILL quake circles, three zone briefings with Needs attention lines, and cards."></picture>
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sensor-chart-dark.png"><img src="docs/images/sensor-chart.png" width="480" alt="Sensor panel for Driftwood Bridge in a DRILL, with a SIMULATED sensor: the title reads High, bridge sensor anomaly, 0.13 g above its normal band of under 0.04 g; the chart plots the readings, the normal band and two flagged readings, the first at 20:23:20 UTC."></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/sensor-drill-dark.gif"><img src="docs/images/sensor-drill.gif" alt="Animation of the console replaying the 2026-12-14 DRILL (simulated): the quake, the Driftwood Bridge sensor chart with a 0.13 g reading above its normal band of under 0.04 g, the bridge at High, the chart still holding the flagged readings when its card arrives, and EOC staff deciding"></picture>
 
-The Driftwood Bridge sensor panel, from the console replaying the 2026-12-14 cloud drill (DRILL, SIMULATED).
+The bridge sensor beat on its own: Driftwood Bridge from the quake to its card, from the console replaying the 2026-12-14 cloud drill (DRILL, SIMULATED).
 
 | Zone briefings | A recommendation card | After the shelter fills |
 | --- | --- | --- |
