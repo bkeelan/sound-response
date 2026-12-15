@@ -141,3 +141,13 @@ p.by { margin:0 0 6px; font-size:11px; color:var(--muted); }
 .sensor-key .k-flag::before { width:7px; height:7px; border:0; background:var(--high); }
 .sensor-chart .reading-dot { fill:var(--fg); }
 #facility-detail:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.sensor-chart .flag-label { fill:var(--fg); font-size:9px; font-weight:600; }
+.sensor-chart .flag { width:8px; height:8px; }
+/* A flagged bridge is a square outline around its risk dot: a shape, not only a colour. The dark ring plus white halo
+   reads on the map's light tiles in both themes, so it uses fixed colours rather than the theme tokens. */
+.sensor-flag-icon { border:2px solid #1d232b; box-shadow:0 0 0 1px #fff, inset 0 0 0 1px #fff; border-radius:2px; background:transparent; }
+.sensor-flag-icon:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.sensor-sw { display:inline-block; width:10px; height:10px; border:2px solid #1d232b; box-shadow:0 0 0 1px #fff; margin:0 6px 0 8px; vertical-align:middle; }
+button.kpi { font:inherit; color:var(--fg); text-align:left; border:1px solid var(--btn-line); cursor:pointer; }
+button.kpi:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button.kpi span { opacity:1; }
