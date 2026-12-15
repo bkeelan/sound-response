@@ -32,8 +32,11 @@ asked AS (
     'dispatch_agent',
     CONCAT(
       'RE-PLAN: ', COALESCE(f.stale_reason, 'Shelter ' || f.full_shelter_id || ' is full'),
-      '. Earlier options for this facility sent people there. Choose again exactly as for a new facility, but do not',
-      ' choose shelter ', f.full_shelter_id, ' or any shelter with available_spaces 0. ',
+      '. Earlier recommendations for this facility named that shelter. Recommend again exactly as for a new facility, but do not',
+      ' recommend shelter ', f.full_shelter_id, ' or any shelter with available_spaces 0. ',
+      'If the earlier WHY quotes a sensor reading (earlier WHY: ', COALESCE(f.old_reason, 'none'), '), WHY again describes a',
+      ' recommended post-earthquake inspection and quotes that reading in g against the normal band for that bridge, or',
+      ' against the 0.20 g alarm level when the fixed rule fired. ',
       'facility_id=', f.facility_id,
       '; type=', COALESCE(f.`type`, 'UNKNOWN'),
       '; criticality=', COALESCE(CAST(f.criticality AS STRING), 'UNKNOWN'),

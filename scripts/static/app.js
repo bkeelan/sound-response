@@ -77,16 +77,41 @@ function shortName(id) {
 }
 function drillTag(row) { return row.is_drill ? [" ", el("span", "DRILL", "drill-tag")] : []; }
 
+// Two lines, not one long one: the facility, then the sensor reading when there is one (the risk word is on line one).
+function facilityTip(f, why) {
+  const tip = el("div");
+  tip.append(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}`);
+  if (why) tip.append(document.createElement("br"), why.detail);
+  return tip;
+}
+// A flagged bridge also gets a square outline (a shape, so colour is not the only cue) that is a real, focusable
+// control: Leaflet gives an L.marker tabindex 0 and turns Enter into a click. A poll redraws every marker, so a focused
+// one is found again by facility id and refocused or the keyboard user would lose their place every 5 s.
+const flagEls = new Map();
 function drawFacilities(rows) {
-  layers.facilities.clearLayers();
+  const kept = [...flagEls].find(([, e]) => e === document.activeElement)?.[0];
+  layers.facilities.clearLayers(); flagEls.clear();
   lookup.facilities = new Map(rows.map((f) => [f.facility_id, f]));
   for (const f of rows) {
     const m = L.circleMarker([f.lat, f.lon], { radius: RISK_RADIUS[f.risk] || 5, color: "#fff", weight: 1,
-      fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9, pane: "facilities" });
+      fillColor: COLORS[f.risk] || "#777", fillOpacity: 0.9, pane: "facilities", interactive: !sensorReason(f) });
     const why = sensorReason(f);
-    m.bindTooltip(`${f.name} (${FACILITY_TYPES[f.type] || f.type}) risk: ${RISK_WORDS[f.risk] || words(f.risk)}${f.is_drill ? " [DRILL]" : ""}${why ? " \u2014 " + why.text : ""}`);
-    m.on("click", () => { pinFacility(f.facility_id); selectFacility(f.facility_id); }); // pinFacility ignores a facility with no card
+    const open = () => { pinFacility(f.facility_id); selectFacility(f.facility_id); }; // pinFacility ignores a facility with no card
+    // A flagged bridge's square (below) takes the pointer and the tooltip; two stacked tooltips would show otherwise.
+    if (!why) { m.bindTooltip(() => facilityTip(f, null)); m.on("click", open); }
     m.addTo(layers.facilities);
+    if (!why) continue;
+    const sq = L.marker([f.lat, f.lon], { pane: "facilities", keyboard: true,
+      icon: L.divIcon({ className: "sensor-flag-icon", iconSize: [26, 26] }) });
+    sq.bindTooltip(() => facilityTip(f, why));
+    sq.on("click", open);
+    sq.addTo(layers.facilities);
+    const node = sq.getElement();
+    node.setAttribute("aria-label", `Bridge sensor reading (SIMULATED): ${f.name}`);
+    // Own key handler rather than Leaflet's keypress-to-click, so Enter and Space both work and one press opens once.
+    node.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); open(); } });
+    flagEls.set(f.facility_id, node);
+    if (f.facility_id === kept) node.focus({ preventScroll: true });
   }
 }
 
@@ -101,23 +126,32 @@ function liveSensorHazard(f) {
     if (h.kind === "SENSOR" && h.facility_id === f.facility_id && h.severity !== "EXPIRED" && (!found || h.event_id > found.event_id)) found = h;
   return found || null;
 }
-// A bridge's sensor anomaly. The headline is "DRILL: Bridge sensor anomaly: 0.45 g, over the 0.20 g threshold" when the
-// fixed rule fired, or "... 0.12 g vs expected under 0.04 g (model)" when only the model did; the older "(threshold)"
-// suffix still parses. Only the SENSOR hazard's own headline is parsed, so a quake's reason never gets this wording.
+// A bridge's sensor anomaly, parsed from the SENSOR hazard's own headline (a quake's reason never gets this wording):
+// "DRILL: Bridge sensor anomaly: 0.13 g, above its normal band of under 0.04 g (model)" when only the model flagged it,
+// "... 0.57 g, above the 0.20 g alarm level" when the fixed rule did. Rows recorded before the wording change say
+// "0.13 g vs expected under 0.04 g (model)" and "over the 0.20 g threshold"; they read the same here. The panel title
+// is built from the numbers, so both wordings render the guide's strings, and an unparseable headline shows as written.
 function sensorReason(f) {
   const h = liveSensorHazard(f);
   if (!h) return null;
   const m = /anomaly:\s*(.*?)\s*(?:\((threshold|model)\))?\s*$/i.exec(h.headline || "");
   const drill = h.is_drill || h.source === "SIMULATED";
-  const text = `${RISK_WORDS[f.risk] || words(f.risk)} - ${kindLabel(h.kind)}${drill ? " (DRILL)" : ""}${m && m[1] ? ", " + m[1] : ""}`;
+  const reading = /^([\d.]+) g/.exec(m?.[1] ?? "")?.[1];
+  const band = /under ([\d.]+) g/.exec(m?.[1] ?? "")?.[1];
+  const alarm = /the ([\d.]+) g (?:alarm level|threshold)/.exec(m?.[1] ?? "")?.[1];
+  const tag = m?.[2]?.toLowerCase();
+  const by = tag === "model" || (!tag && band && !alarm) ? "model" : tag === "threshold" || alarm ? "alarm" : null;
+  const clause = reading && by === "model" && band ? `${reading} g, above its normal band of under ${band} g (model)`
+    : reading && by === "alarm" && alarm ? `${reading} g, above the ${alarm} g alarm level` : m?.[1];
+  const detail = `${kindLabel(h.kind)}${drill ? " (DRILL)" : ""}${clause ? ", " + clause : ""}`;
   const run = SENSOR_ID.exec(String(h.event_id));
-  const by = m?.[2]?.toLowerCase() ?? (/\bthreshold\b/i.test(m?.[1] ?? "") ? "threshold" : null);
-  return { text, by, drill, runId: run ? run[1] : null };
+  return { text: `${RISK_WORDS[f.risk] || words(f.risk)} - ${detail}`, detail, by, alarm: alarm ?? null, drill,
+    runId: run ? run[1] : null, eventId: h.event_id, at: h.occurred_at };
 }
 
 // Facility detail: opened by a click on a marker (or a card's "Sensor reading" button) for a facility with a live sensor
 // anomaly, so an Elevated bridge without a dispatch card still shows why it is flagged and the reading against the
-// model's expected band, and a High bridge keeps its pinned card with the reading beside it. The panel sits above the
+// normal band, and a High bridge keeps its pinned card with the reading beside it. The panel sits above the
 // cards in the side panel, so a card pin never moves it. Any other facility keeps its tooltip only, and clicking one
 // closes the panel rather than pushing the cards down for nothing.
 let selectedFacility = null, detailSeq = 0, detailSig = null, detailOpener = null;
@@ -143,19 +177,32 @@ function svg(tag, attrs, text) {
   if (text != null) n.textContent = text;
   return n;
 }
+const hms = (t) => new Date(t).toISOString().slice(11, 19);
 // Rows arrive newest first; the line runs oldest to newest. Colours come from CSS classes so light and dark both work,
-// and an anomalous reading is also a larger square, never colour alone.
+// and an anomalous reading is also a larger square, never colour alone. The x axis is UTC; the first flagged reading
+// carries its time. The fixed alarm level is not drawn (the panel says so), because a 0.20 g line would flatten the
+// model case, whose readings stay under 0.15 g.
 function sensorChart(rows) {
   const pts = rows.slice().reverse().filter((r) => r.accel_g != null);
-  const W = 340, H = 120, L = 34, R = 6, T = 8, B = 16;
+  const W = 340, H = 140, L = 34, R = 6, T = 16, B = 26;
   const top = Math.max(0.01, ...pts.map((r) => Math.max(r.accel_g, r.upper_bound ?? 0))) * 1.1;
   const x = (i) => L + (pts.length < 2 ? (W - L - R) / 2 : (i * (W - L - R)) / (pts.length - 1));
   const y = (v) => T + (1 - v / top) * (H - T - B);
+  const flagged = pts.map((r, i) => [i, r]).filter(([, r]) => r.by_ml || r.by_rule);
+  const first = flagged[0];
+  const span = pts.length ? `${hms(ms(pts[0].ts))} to ${hms(ms(pts.at(-1).ts))} UTC` : "";
   const g = svg("svg", { viewBox: `0 0 ${W} ${H}`, class: "sensor-chart", role: "img",
-    "aria-label": `Sensor reading in g against the model's expected upper bound, ${pts.length} readings` });
+    "aria-label": `Sensor reading in g against the model's normal band, ${pts.length} readings, ${span}. ` +
+      (first ? `${flagged.length} flagged, the first ${first[1].accel_g.toFixed(2)} g at ${hms(ms(first[1].ts))} UTC.` : "None flagged.") });
   g.append(svg("line", { x1: L, y1: y(0), x2: W - R, y2: y(0), class: "axis" }),
-    svg("text", { x: L - 3, y: y(0) + 3, class: "tick", "text-anchor": "end" }, "0"),
+    svg("text", { x: L - 3, y: y(0) + 3, class: "tick", "text-anchor": "end" }, "0 g"),
     svg("text", { x: L - 3, y: y(top) + 8, class: "tick", "text-anchor": "end" }, top.toFixed(2) + " g"));
+  if (pts.length) {
+    const ticks = pts.length < 2 ? [[0, "middle"]] : [[0, "start"], [Math.floor((pts.length - 1) / 2), "middle"], [pts.length - 1, "end"]];
+    for (const [i, anchor] of ticks)
+      g.append(svg("text", { x: x(i), y: y(0) + 12, class: "tick", "text-anchor": anchor },
+        hms(ms(pts[i].ts)) + (i === ticks.at(-1)[0] ? " UTC" : "")));
+  }
   const banded = pts.map((r, i) => [i, r]).filter(([, r]) => r.upper_bound != null);
   if (banded.length) {
     const edge = banded.map(([i, r]) => `${x(i)},${y(r.upper_bound)}`);
@@ -165,10 +212,12 @@ function sensorChart(rows) {
   g.append(svg("polyline", { class: "reading", points: pts.map((r, i) => `${x(i)},${y(r.accel_g)}`).join(" ") }));
   // A line needs two points; a lone first reading would otherwise draw nothing.
   if (pts.length === 1) g.append(svg("circle", { class: "reading-dot", cx: x(0), cy: y(pts[0].accel_g), r: 2.5 }));
-  pts.forEach((r, i) => {
-    if (!(r.by_ml || r.by_rule)) return;
-    g.append(svg("rect", { class: "flag", x: x(i) - 3, y: y(r.accel_g) - 3, width: 6, height: 6 }));
-  });
+  for (const [i, r] of flagged) g.append(svg("rect", { class: "flag", x: x(i) - 4, y: y(r.accel_g) - 4, width: 8, height: 8 }));
+  if (first) {
+    const [i, r] = first;
+    g.append(svg("text", { x: x(i), y: Math.max(y(r.accel_g) - 8, 9), class: "flag-label",
+      "text-anchor": x(i) > W / 2 ? "end" : "start" }, `flagged ${hms(ms(r.ts))} UTC`));
+  }
   return g;
 }
 async function drawFacilityDetail(takeFocus = false) {
@@ -186,20 +235,29 @@ async function drawFacilityDetail(takeFocus = false) {
   const close = el("button", "Close", "pin-btn"); close.type = "button"; close.onclick = () => closeFacilityDetail();
   const head = el("h2"); head.append(`${f.name} `, ...drillTag(f));
   const body = [head, el("p", `${FACILITY_TYPES[f.type] || f.type} \u00b7 risk ${RISK_WORDS[f.risk] || words(f.risk)}`, "by")];
-  if (why) {
-    body.push(el("p", why.text, "sensor-reason"));
-    if (why.by) body.push(el("p", why.by === "model" ? "Flagged by the model's expected band" : "Flagged by a fixed threshold", "by"));
-    if (rows.length) {
-      body.push(sensorChart(rows));
-      const key = el("p", null, "by sensor-key");
-      key.append(el("span", "Reading", "k-reading"), " ", el("span", "Expected upper bound", "k-bound"), " ", el("span", "Flagged reading", "k-flag"));
-      body.push(key);
-    } else body.push(el("p", "No scored readings for this run yet.", "by"));
-  }
+  body.push(el("p", why.text, "sensor-reason"));
+  body.push(el("p", "Simulated bridge sensor (SIMULATED). Peak reading every 5 seconds, UTC. g is acceleration as a fraction of gravity; " +
+    "model is Flink\u2019s learned band for this bridge.", "by"));
+  if (why.by) body.push(el("p", why.by === "model" ? "Flagged by the model\u2019s normal band" : "Flagged by the fixed alarm level", "by"));
+  if (rows.length) {
+    body.push(sensorChart(rows));
+    const key = el("p", null, "by sensor-key");
+    key.append(el("span", "Reading", "k-reading"), " ", el("span", "Normal band", "k-bound"), " ", el("span", "Flagged reading", "k-flag"));
+    body.push(key);
+    if (!rows.some((r) => r.by_ml || r.by_rule) && why.at)
+      body.push(el("p", `Flagged reading at ${hms(ms(why.at))} UTC is older than this chart.`, "by"));
+    body.push(el("p", "The normal band adapts as the model learns, so it rises after a spike. " +
+      `The fixed alarm level${why.alarm ? ` (${why.alarm} g)` : ""} is not drawn.`, "by"));
+  } else body.push(el("p", "No scored readings for this run yet.", "by"));
   body.push(close);
   box.replaceChildren(...body);
   box.hidden = false;
-  if (takeFocus) box.focus({ preventScroll: true });
+  // The aside scrolls (and on a phone the page does), and a pinned card may have left the panel above or below the
+  // view, so opening it brings it into view; a poll redraw (takeFocus false) never moves the reading place.
+  if (takeFocus) {
+    box.focus({ preventScroll: true });
+    box.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  }
 }
 
 // Same exposure rule as the data model: radius_km = 10 ^ (0.5 * magnitude - 1.55).
@@ -757,6 +815,31 @@ async function pollSitreps() {
   try { drawSitreps(await get("/api/sitreps")); } catch (e) { /* secondary panel: keep what is shown, say nothing */ }
 }
 
+// Flagged by the model only (no fixed-rule hit): the headline ends "(model)". Those lead, because a reading the fixed
+// alarm level would have missed is the case the model exists for.
+const modelOnly = (h) => /\(model\)\s*$/i.test(h.headline || "");
+// Live SENSOR hazards that have a facility on the map: model-only first, then earliest flagged, so "the first one" is stable between polls.
+function flaggedSensors() {
+  return [...lookup.hazards.values()].filter((h) => h.kind === "SENSOR" && h.severity !== "EXPIRED" && lookup.facilities.has(h.facility_id))
+    .sort((a, b) => modelOnly(b) - modelOnly(a) || String(a.occurred_at).localeCompare(String(b.occurred_at)) || a.facility_id.localeCompare(b.facility_id));
+}
+// A button, so a keyboard user reaches the chart before any card exists. Each press opens the next flagged bridge
+// (wrapping), centres the map on it and opens its panel.
+let sensorTileNext = 0;
+function sensorTile(hazards) {
+  const n = hazards.length;
+  const t = el("button", null, "kpi sensor-tile");
+  t.type = "button"; t.dataset.tile = "sensors";
+  t.setAttribute("aria-label", `${n} bridge ${n === 1 ? "sensor" : "sensors"} flagged (SIMULATED). Show the next sensor reading.`);
+  t.append(el("b", String(n)), el("span", `bridge ${n === 1 ? "sensor" : "sensors"} flagged (SIMULATED)`));
+  t.onclick = () => {
+    const h = hazards[sensorTileNext++ % n], f = lookup.facilities.get(h.facility_id);
+    map.setView([f.lat, f.lon], Math.max(map.getZoom(), 11), { animate: !reducedMotion() });
+    selectFacility(h.facility_id);
+  };
+  return t;
+}
+
 // The headline numbers come from rows the console already fetched, so they never disagree with the panels below.
 const redrawHeadline = () => lastHeadline && drawHeadline(...lastHeadline);
 function drawHeadline(state, zones, crews, shelters, dispatches) {
@@ -776,11 +859,14 @@ function drawHeadline(state, zones, crews, shelters, dispatches) {
     ["Shelter spaces free", shelters.reduce((n, x) => n + (x.available_spaces ?? 0), 0).toLocaleString("en-US")]];
   // No "first recommendation after the quake" tile: it needs the time a card was written, and the dispatches table
   // only carries recommended_at, which is when the facility turned HIGH.
+  const flaggedBridges = flaggedSensors();
+  const kept = document.activeElement?.dataset?.tile;
   $("headline").replaceChildren(...tiles.map(([label, value, cls]) => {
     const t = el("div", null, cls || "kpi");
     t.append(el("b", String(value)), el("span", label));
     return t;
-  }));
+  }), ...(flaggedBridges.length ? [sensorTile(flaggedBridges)] : []));
+  if (kept) $("headline").querySelector(`[data-tile="${kept}"]`)?.focus({ preventScroll: true });
 }
 
 // A <details> so the operator can fold it: at 1280 px an open legend sits on top of markers.
@@ -792,7 +878,8 @@ legend.onAdd = () => {
     '<div><i class="dot ok"></i>Normal (small) <i class="dot watch"></i>Elevated (medium) <i class="dot high"></i>High risk (large)</div>' +
     '<div><i class="sw solid"></i>Real hazard <i class="sw drill"></i>Simulated hazard (DRILL)</div>' +
     '<div><i class="crew-sw"></i>Response crew <i class="route-sw"></i>Route of an assigned crew <i class="offer-sw"></i>Crew on offer (hover a card, or use its Show on map button; Esc to release)</div>' +
-    '<div><i class="ring-sw"></i>Shelter (bigger ring = more space, grey = full)</div>';
+    '<div><i class="ring-sw"></i>Shelter (teal ring; bigger ring = more space free, grey = full)</div>' +
+    '<div><i class="sensor-sw"></i>Bridge with a flagged sensor reading (SIMULATED; click it or press Enter for the chart)</div>';
   L.DomEvent.disableClickPropagation(d);
   return d;
 };

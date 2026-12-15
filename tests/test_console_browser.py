@@ -1015,8 +1015,15 @@ def test_clicking_an_elevated_bridge_shows_the_sensor_reason_and_the_band_chart(
     page.wait_for_selector("#facility-detail svg.sensor-chart")
     text = box.inner_text()
     assert "cedar narrows bridge" in text.lower() and "DRILL" in text
-    assert "Elevated - bridge sensor anomaly (DRILL), 0.48 g, over the 0.20 g threshold" in text
-    assert "fixed threshold" in text
+    assert "Elevated - bridge sensor anomaly (DRILL), 0.48 g, above the 0.20 g alarm level" in text
+    assert "Flagged by the fixed alarm level" in text
+    assert "The fixed alarm level (0.20 g) is not drawn." in text and "adapts as the model learns" in text
+    assert "g is acceleration as a fraction of gravity" in text and "SIMULATED" in text
+    assert [t.strip() for t in page.locator("#facility-detail .sensor-key span").all_inner_texts()] == [
+        "Reading",
+        "Normal band",
+        "Flagged reading",
+    ]
     assert (
         page.locator("#facility-detail svg .bound").count() == 1
         and page.locator("#facility-detail svg .band").count() == 1
@@ -1024,7 +1031,9 @@ def test_clicking_an_elevated_bridge_shows_the_sensor_reason_and_the_band_chart(
     assert page.locator("#facility-detail svg .flag").count() >= 1
     # The pointer is still over the marker, so its tooltip is showing.
     tip = page.locator(".leaflet-tooltip").inner_text()
-    assert "Cedar Narrows Bridge" in tip and "Elevated - bridge sensor anomaly (DRILL)" in tip
+    assert (
+        "Cedar Narrows Bridge" in tip and "bridge sensor anomaly (DRILL)" in tip and tip.count("\n") == 1
+    )  # two lines
     assert page.evaluate("document.activeElement.id") == "facility-detail"
     SCREENSHOTS.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(SCREENSHOTS / "sensor-panel.png"))
@@ -1047,8 +1056,8 @@ def test_the_sensor_label_reads_in_the_panel_the_event_name_and_the_kind_word(op
     _click_marker(page, "F-098")  # the model-only anomaly, with the pre-seconds run id and a single reading
     page.wait_for_selector("#facility-detail .reading-dot")
     text = page.locator("#facility-detail").inner_text()
-    assert "bridge sensor anomaly (DRILL), 0.12 g vs expected under 0.04 g" in text
-    assert "model's expected band" in text
+    assert "bridge sensor anomaly (DRILL), 0.12 g, above its normal band of under 0.04 g (model)" in text
+    assert "Flagged by the model\u2019s normal band" in text
     assert problems == []
 
 
@@ -1111,7 +1120,7 @@ def test_a_high_bridge_keeps_its_pinned_card_and_shows_the_sensor_panel_beside_i
     card = page.locator("#dispatches .card[data-facility='F-097']")
     assert "pinned" in card.get_attribute("class")  # the card still pins, as for any marker with a card
     text = page.locator("#facility-detail").inner_text()
-    assert "DRILL" in text and "High - bridge sensor anomaly (DRILL), 0.48 g, over the 0.20 g threshold" in text
+    assert "DRILL" in text and "High - bridge sensor anomaly (DRILL), 0.48 g, above the 0.20 g alarm level" in text
     assert page.locator("#facility-detail svg .band").count() == 1
     tip = page.locator(".leaflet-tooltip").inner_text()
     assert "risk: High" in tip and "bridge sensor anomaly (DRILL)" in tip
@@ -1153,4 +1162,99 @@ def test_an_expired_sensor_hazard_offers_no_panel_on_a_high_bridge(open_console)
     assert page.locator("#facility-detail").is_hidden()
     assert "pinned" in page.locator("#dispatches .card[data-facility='F-097']").get_attribute("class")
     assert "sensor" not in page.locator(".leaflet-tooltip").inner_text().lower()
+    assert problems == []
+
+
+def test_the_headline_tile_counts_flagged_bridge_sensors_and_opens_each_in_turn_by_keyboard(open_console):
+    page, problems = _sensor_console(open_console)
+    tile = page.locator("#headline button.sensor-tile")
+    tile.wait_for()
+    assert tile.inner_text().replace("\n", " ") == "2 bridge sensors flagged (SIMULATED)"
+    assert page.locator("#facility-detail").is_hidden()  # reachable before any card exists
+    tile.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    first = page.locator("#facility-detail h2").text_content()
+    assert "Heron Slough Bridge" in first  # the model-only bridge leads; the next press shows Cedar Narrows
+    page.evaluate("poll()")  # a poll rebuilds the tiles; the keyboard user's place must survive
+    page.wait_for_timeout(500)
+    page.locator("#headline button.sensor-tile").click()
+    page.wait_for_function("(prev) => document.querySelector('#facility-detail h2').textContent !== prev", arg=first)
+    assert problems == []
+
+
+def test_a_flagged_bridge_is_a_focusable_square_marker_and_the_legend_says_so(open_console):
+    page, problems = _sensor_console(open_console)
+    squares = page.locator(".sensor-flag-icon")
+    squares.first.wait_for()
+    assert squares.count() == 2
+    assert squares.first.get_attribute("tabindex") == "0" and squares.first.get_attribute("role") == "button"
+    assert "SIMULATED" in squares.first.get_attribute("aria-label")
+    squares.first.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    page.evaluate("document.querySelector('.legend').open = true")
+    legend = page.locator(".legend").inner_text()
+    assert "Bridge with a flagged sensor reading (SIMULATED" in legend and "teal ring" in legend
+    assert problems == []
+
+
+def test_the_chart_has_a_utc_time_axis_and_labels_the_flagged_reading_with_its_time(open_console):
+    page, problems = _sensor_console(open_console)
+    _click_marker(page, "F-097")
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    assert page.locator("#facility-detail svg .flag-label").text_content() == "flagged 20:47:10 UTC"
+    ticks = [t.text_content() for t in page.locator("#facility-detail svg .tick").all()]
+    assert ticks[-1].endswith(" UTC") and "20:45:10" in ticks[2]  # window starts 24 readings before the flag
+    label = page.locator("#facility-detail svg.sensor-chart").get_attribute("aria-label")
+    assert "2 flagged" in label or "flagged, the first 0.48 g at 20:47:10 UTC" in label
+    assert problems == []
+
+
+@pytest.mark.parametrize("size", [{"width": 1440, "height": 900}, {"width": 390, "height": 800}])
+def test_opening_the_panel_from_a_card_brings_it_into_view_even_when_the_side_panel_is_scrolled(open_console, size):
+    page, problems = _high_bridge_console(open_console)
+    page.set_viewport_size(size)
+    button = page.locator("#dispatches .card[data-facility='F-097'] .sensor-btn")
+    button.wait_for()
+    page.evaluate("document.querySelector('aside').scrollTo(0, 99999); window.scrollTo(0, 99999)")
+    page.evaluate("matchMedia('(prefers-reduced-motion: reduce)')")  # smooth scrolling is on; wait it out below
+    button.click()
+    page.wait_for_selector("#facility-detail svg.sensor-chart")
+    page.wait_for_function(
+        "(() => { const r = document.getElementById('facility-detail').getBoundingClientRect();"
+        " return r.top >= 0 && r.top < innerHeight && r.bottom > 0; })()",
+        timeout=5000,
+    )
+    assert problems == []
+
+
+def test_the_tile_opens_the_model_only_bridge_first(open_console):
+    page, problems = _sensor_console(open_console)
+    # F-097 (rule and model) is the earlier hazard, F-098 is model-only: the model-only bridge leads.
+    page.locator("#headline button.sensor-tile").click()
+    page.wait_for_selector("#facility-detail svg.sensor-chart, #facility-detail .by")
+    assert "model" in page.locator("#facility-detail .sensor-reason").inner_text()
+    assert problems == []
+
+
+def test_the_panel_title_reads_both_the_old_and_the_new_headline_wording(open_console):
+    page, problems = _sensor_console(open_console)
+    got = page.evaluate(
+        """() => {
+          const f = { facility_id: "X", risk: "HIGH", top_kind: "SENSOR", top_event_id: "E" };
+          const text = (headline) => {
+            const h = { event_id: "E", kind: "SENSOR", facility_id: "X", is_drill: true, headline };
+            lookup.hazards = new Map([["E", h]]);
+            return sensorReason(f).text;
+          };
+          return ["DRILL: Bridge sensor anomaly: 0.13 g vs expected under 0.04 g (model)",
+            "DRILL: Bridge sensor anomaly: 0.13 g, above its normal band of under 0.04 g (model)",
+            "DRILL: Bridge sensor anomaly: 0.57 g, over the 0.20 g threshold",
+            "DRILL: Bridge sensor anomaly: 0.57 g, above the 0.20 g alarm level"].map(text);
+        }"""
+    )
+    model = "High - bridge sensor anomaly (DRILL), 0.13 g, above its normal band of under 0.04 g (model)"
+    rule = "High - bridge sensor anomaly (DRILL), 0.57 g, above the 0.20 g alarm level"
+    assert got == [model, model, rule, rule]
     assert problems == []
