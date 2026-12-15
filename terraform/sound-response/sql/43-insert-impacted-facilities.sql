@@ -9,6 +9,10 @@
 -- earliest offset (Confluent's default; sql/30 relies on it too), so a restart replays every HIGH; replayed rows carry
 -- their original impacted_at, which scripts/drill.py ignores when it predates the run.
 --
+-- detail is the raising sensor's headline for the top event (31, 32), NULL for any other HIGH. MAX is only the
+-- aggregate the GROUP BY needs: the value is fixed per (facility, top event) because it arrives in the same packed
+-- string as the top event itself.
+--
 -- impacted_at is facility_state.updated_at (the exposure rows' Kafka time), not CURRENT_TIMESTAMP, which Flink
 -- rejects in an updating result.
 INSERT INTO impacted_facilities
@@ -24,7 +28,8 @@ SELECT
   MAX(occupancy) AS occupancy,
   COALESCE(source, 'NONE') AS source,
   COALESCE(is_drill, FALSE) AS is_drill,
-  MIN(updated_at) AS impacted_at
+  MIN(updated_at) AS impacted_at,
+  MAX(top_detail) AS detail
 FROM TO_CHANGELOG(
   input => TABLE facility_state PARTITION BY `key`,
   op_mapping => MAP['INSERT, UPDATE_AFTER', 'UPSERT']

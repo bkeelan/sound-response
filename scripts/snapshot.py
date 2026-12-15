@@ -15,14 +15,23 @@ import json
 import sys
 from pathlib import Path
 
-from scripts.console import LATEST_BY
+from scripts.console import LATEST_BY, read_sensor_rows
 from scripts.lightning_client import MAX_ROWS, LightningClient, LightningError, TableNotFound, dedupe_latest, select
 
 # Every table the console reads and the column it orders by (console.py `rows()` callers); a table the console adds
 # must be added here or the replay shows it empty.
-READ_ORDER = {**LATEST_BY, "hazard_events": "occurred_at", "crew_telemetry": "ts"}
-# Tables the console shows several rows per key from (a crew's last two positions); every other table it collapses
-# to one row per key.
+READ_ORDER = {
+    **LATEST_BY,
+    "hazard_events": "occurred_at",
+    "crew_telemetry": "ts",
+    "sensor_readings_scored": "ts",
+}
+# Read per bridge, not with one table-wide query: the 200-row cap is shared by every sensor, which left each bridge
+# a few dozen readings, so the spike aged out of a replay's chart. Each bridge with a SENSOR hazard gets the readings
+# `/api/sensors` reads for it (its newest run, paged by ts).
+SENSOR_TABLE = "sensor_readings_scored"
+# Tables the console shows several rows per key from (a crew's last two positions); every
+# other table it collapses to one row per key. Sensor readings keep their history too, via capture_sensor_readings.
 TRAIL_TABLES = {"crew_telemetry"}
 
 
@@ -50,13 +59,32 @@ def capture(lightning) -> dict[str, list[dict] | None]:
     """
     found: dict[str, list[dict] | None] = {}
     for table, column in READ_ORDER.items():
+        if table == SENSOR_TABLE:
+            continue  # after the loop: which bridges to read comes from hazard_events
         try:
             rows = lightning.query(select(table, (), (column, "DESC"), MAX_ROWS))
         except TableNotFound:
             found[table] = None
             continue
         found[table] = rows if table in TRAIL_TABLES else dedupe_latest(rows, "key", column)
+    found[SENSOR_TABLE] = capture_sensor_readings(lightning, found.get("hazard_events") or [])
     return found
+
+
+def capture_sensor_readings(lightning, hazards: list[dict]) -> list[dict] | None:
+    """Newest first, like the other trail tables; None when the table does not exist yet."""
+    bridges = sorted({h["facility_id"] for h in hazards if h.get("kind") == "SENSOR" and h.get("facility_id")})
+
+    def read(where):
+        return lightning.query(select(SENSOR_TABLE, where, ("ts", "DESC"), MAX_ROWS))
+
+    rows: list[dict] = []
+    try:
+        for facility_id in bridges:
+            rows.extend(read_sensor_rows(read, facility_id))
+    except TableNotFound:
+        return None
+    return sorted(rows, key=lambda r: str(r.get("ts")), reverse=True)
 
 
 def write(directory: Path, found: dict[str, list[dict] | None]) -> None:

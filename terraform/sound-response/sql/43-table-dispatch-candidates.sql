@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS dispatch_candidates (
   impacted_at TIMESTAMP(3),
   candidates STRING,
   candidate_count BIGINT,
+  detail STRING,
   PRIMARY KEY (`key`) NOT ENFORCED
 ) DISTRIBUTED BY (`key`) INTO 1 BUCKETS
 WITH ('changelog.mode' = 'upsert', 'key.format' = 'raw', 'value.format' = 'avro-registry');

@@ -71,15 +71,15 @@ uv run deploy         # about 50 resources: cluster, Flink pool, pipeline, agent
 Deploy prints the cost reminder and applies `terraform/core` (environment, Standard cluster, Flink compute pool capped at 20 CFU (a CFU is Confluent's unit of Flink compute), service accounts, keys). It saves the Global API key to `credentials.env` and creates the `rtce-connection` Flink connection to the Real-Time Context Engine (RTCE), which the agent's tool uses. Then it applies `terraform/sound-response` from [main.tf](../terraform/sound-response/main.tf):
 
 - the eight source tables and the hazard normalizer (sql/20 to 30);
-- facility exposure, facility state and zone impact (sql/31 to 33);
-- ten Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
+- scored bridge sensor readings and the sensor hazards they raise (sql/29), facility exposure, facility state and zone impact (sql/31 to 33);
+- eleven Lightning Tables (the source topics except `hazard_raw` and `structure_telemetry`, plus `sensor_readings_scored`, `facility_state`, `zone_impact`, `dispatches` and `sitreps`);
 - the dispatch agent: model, MCP tool, agent log and `CREATE AGENT` (sql/40 to 42), the crew ranking and request tables (sql/43) and the statement that calls the agent (sql/44);
 - the shelter-full re-plan (sql/45 to 47);
 - the situation-report agent: `CREATE AGENT`, the `sitrep_triggers` and `sitrep_requests` tables, `sitreps` and the statement that calls the agent (sql/48 and 49), independent of the dispatch pipeline.
 
-Flink runs 37 statements in all (28 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
+Flink runs 40 statements in all (31 `confluent_flink_statement` resources in main.tf, two of them `for_each`). The pool is capped at 20 CFU because at 10 the agent statement stayed PENDING on a fresh deploy.
 
-Expect seventeen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
+Expect eighteen 60 s pauses in the Terraform output, one after each table-creating statement. A table-creating Flink statement reports success before the catalog or the Real-Time Context Engine can serve the table, so the waits are deliberate.
 
 A good result is: `All deployments completed successfully` and `Flink connection 'rtce-connection' reaches RTCE`.
 
@@ -100,7 +100,7 @@ Rerunning deploy from the checkout that made the environment is an update, never
 uv run status
 ```
 
-Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 10/10 ACTIVE. Before the 2026-12-12 drill it showed 11 running, 26 completed and 0 failed statements (37 in all), and nothing PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
+Each check prints as it finishes. A healthy deployment shows ✓ on every row except `agents`, which reads `? unknown` because the Confluent CLI cannot list Flink agents yet. That means the environment, cluster and compute pool are up, the source topics are 8/8, the `sound-*` Flink statements are RUNNING or COMPLETED with none FAILED, and the Lightning tables are 11/11 ACTIVE. The pipeline has 40 `sound-...` statements; none should stay PENDING at the 20 CFU pool cap. A statement that stays PENDING is waiting for compute: see the pool cap in section 1. Every row comes from a Confluent CLI call, so turn off CLI plugin discovery (section 0) first. The Lightning listing can take a minute.
 
 ## 3. Start the feeds
 
@@ -136,9 +136,9 @@ Third terminal, the drill at real time (40 minutes):
 uv run drill --drill --auto-accept
 ```
 
-`--auto-accept` moves crews the way EOC staff would: each facility's newest card sends its recommended crew, or the alternate if that crew is busy. The console's Accept and Reject buttons write the decision of EOC staff to the `decisions` topic as a record of what was decided.
+`--auto-accept` moves crews the way EOC staff would: for each facility's newest card it accepts the recommended crew, or the alternate if that crew is busy. The console's Accept and Reject buttons write the decision of EOC staff to the `decisions` topic as a record of what was decided.
 
-Start the drill only after the agents' `dispatches` Lightning Table is ACTIVE. At startup, `--auto-accept` checks once that it can read that table. If it can't, crews follow the nearest-crew rule for the whole run and ignore the agents' dispatch cards. So the startup output must not contain `cannot read dispatches`. If it does, press Ctrl-C, run `uv run drill --drill --reset`, and start again once the table is ACTIVE.
+Start the drill only after the agents' `dispatches` Lightning Table is ACTIVE. At startup, `--auto-accept` checks once that it can read that table. If it can't, crews follow the nearest-crew rule for the whole run and ignore the agents' cards. So the startup output must not contain `cannot read dispatches`. If it does, press Ctrl-C, run `uv run drill --drill --reset`, and start again once the table is ACTIVE.
 
 Use `--speed 1` (the default) for anything you measure. At `--speed 60` the whole drill runs in about 40 s, which is too fast for the once-a-minute commits to Lightning. If you stop the drill (Ctrl-C), continue it with `uv run drill --drill --resume`.
 
@@ -146,37 +146,37 @@ Use `--speed 1` (the default) for anything you measure. At `--speed 60` the whol
 
 Stored risk values are OK, WATCH and HIGH; the console shows them as Normal, Elevated and High ([data model](data-model.md#derived-tables-flink)).
 
-These are facility risk counts from `facility_state` and the zone rows from `zone_impact`, for the default seed (42). The T+3, T+10 and T+40 risk counts were observed in the 2026-12-11 cloud drill and matched an offline computation exactly; the 2026-12-12 drill saw the same 23 HIGH at the first quake and a peak of 27. The 0:00 to 3:00 and 15:30 rows are computed offline. Allow a minute or two after each beat for Flink's commit and Lightning to catch up.
+These are facility risk counts from `facility_state` and the zone rows from `zone_impact`, for the default seed (42). The T+3, T+10 and T+40 risk counts were observed in the 2026-12-11 cloud drill and matched an offline computation exactly; the 2026-12-12 drill saw 23 HIGH at the first quake and a peak of 27, before the bridge sensor was in the drill. The 2026-12-14 drill, with the Driftwood Bridge sensor, saw 24 HIGH at the first quake and a peak of 28 (the table below). The 0:00 to 3:00 and 15:30 rows are computed offline. Allow a minute or two after each beat for Flink's commit and Lightning to catch up.
 
-The agent rows are from the 2026-12-12 cloud drill (first quake 20:45:04 UTC, aftershock 20:52:04). A facility turned HIGH 1.8 s after the first quake and 2.8 s after the aftershock ("about 2 to 3 seconds"). A zone's situation report was written 1 min 36 s to 1 min 39 s after the first quake (WAZ317's second report 2 min 41 s after the aftershock). A dispatch card was written 2 min 32 s to 6 min 5 s after its facility turned HIGH for the first quake (median 4 min 44 s, 23 cards) and 3 min 36 s to 4 min 7 s for the second (median 3 min 52 s, 5 cards). The re-planned cards came 1 min 35 s to 1 min 50 s after `shelter_inventory.as_of` showed S-02 full (20:57:34 UTC, the first row with 0 spaces), which is the drill's scripted fill at T+15:30, "under two minutes". The console shows each of these up to a minute later, at Lightning's next commit. The final `dispatches` table held 62 rows: 56 OFFERED and 6 SUPERSEDED.
+The agent rows are from the 2026-12-12 cloud drill (first quake 20:45:04 UTC, aftershock 20:52:04). A facility turned HIGH 1.8 s after the first quake and 2.8 s after the aftershock ("about 2 to 3 seconds"). A zone's situation report was written 1 min 36 s to 1 min 39 s after the first quake (WAZ317's second report 2 min 41 s after the aftershock). A card was written 2 min 32 s to 6 min 5 s after its facility turned HIGH for the first quake (median 4 min 44 s, 23 cards) and 3 min 36 s to 4 min 7 s for the second (median 3 min 52 s, 5 cards). The re-planned cards came 1 min 35 s to 1 min 50 s after `shelter_inventory.as_of` showed S-02 full (20:57:34 UTC, the first row with 0 spaces), which is the drill's scripted fill at T+15:30, "under two minutes". The console shows each of these up to a minute later, at Lightning's next commit. The final `dispatches` table held 62 rows: 56 OFFERED and 6 SUPERSEDED.
 
 Which facilities a re-plan touches depends on which shelters the agent chose, so the 3 is what the 2026-12-12 run saw (the run before saw 4), not a fixed count.
 
 | T+ | Beat | HIGH | WATCH | OK | Zones (HIGH / WATCH / people exposed) | Drill banner |
 | --- | --- | --- | --- | --- | --- | --- |
 | 0:00 to 3:00 | seeded, no quake yet (empty before T+0 unless you ran `--seed-only`) | 0 | 0 | 120 | all 0 / 0 / 0 | off |
-| 3:00 | M6.1 near Tacoma | 23 | 37 | 60 | WAZ316 18 / 21 / 4574, WAZ309 4 / 9 / 2017, WAZ317 1 / 7 / 2586, other five 0 / 0 / 0 | on |
-| about 5:30 to 9:10 | dispatch cards for the 23 T+3 facilities (46 crew options), each labelled DRILL | unchanged | | | | on |
+| 3:00 | M6.1 near Tacoma | 24 | 36 | 60 | WAZ316 18 / 21 / 4574, WAZ309 5 / 8 / 2017, WAZ317 1 / 7 / 2586, other five 0 / 0 / 0 | on |
+| about 5:30 to 9:10 | cards for the 23 T+3 facilities (46 crew options), each labelled DRILL | unchanged | | | | on |
 | about 4:35 to 4:38 | situation reports, one per zone with High facilities: WAZ316 (18 High), WAZ309 (4) and WAZ317 (1), each starting `DRILL:` | unchanged | | | | on |
-| 10:00 | M5.4 near Olympia | 27 | 38 | 55 | WAZ317 5 / 8 / 3950, others as at 3:00 | on |
+| 10:00 | M5.4 near Olympia | 28 | 37 | 55 | WAZ317 5 / 8 / 3950, others as at 3:00 | on |
 | about 12:40 | WAZ317's report is rewritten for 5 High | unchanged | | | | on |
-| about 13:40 to 14:10 | dispatch cards for 5 facilities whose top event is now the M5.4 (10 options; F-080 gets its second card) | unchanged | | | | on |
+| about 13:40 to 14:10 | cards for 5 facilities whose top event is now the M5.4 (10 options; F-080 gets its second card) | unchanged | | | | on |
 | 15:30 | shelter S-02 reaches 0 spaces | unchanged | | | WAZ316 `shelter_spaces` drops | on |
 | about 17:00 to 17:20 | the cards that sent people to S-02 are re-planned: 3 facilities, 6 options SUPERSEDED, replaced by `#R1` cards on other shelters | unchanged | | | | on |
 | 40:00 | both quakes expire (the facilities return to OK about 30 s later) | 0 | 0 | 120 | all 0 / 0 / 0 | off |
 
-The counts include both risk rules. At T+3 there are 23 HIGH: 14 facilities have HIGH exposure (three of them bridges), and 9 criticality-1 facilities have only LOW exposure but are still HIGH. That rule lives in [`terraform/sound-response/sql/32-facility-state.sql`](../terraform/sound-response/sql/32-facility-state.sql). Exposure alone gives 14, which is what `tests/test_facilities.py` counts.
+The counts include both risk rules. At T+3 there are 24 HIGH: 14 facilities have HIGH exposure (three of them bridges), 9 Critical (priority 1) facilities have only LOW exposure but are still HIGH, and the outer-ring bridge F-097 (Driftwood Bridge) is HIGH because its own sensor reading was flagged. That rule lives in [`terraform/sound-response/sql/32-facility-state.sql`](../terraform/sound-response/sql/32-facility-state.sql). Distance alone gives 14, which is what `tests/test_facilities.py` counts.
 
-HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093. At T+10 add F-078, F-079, F-082, F-083.
+HIGH ids at T+3: F-036, F-039, F-043, F-051, F-055, F-057, F-058, F-060, F-061, F-062, F-063, F-064, F-065, F-068, F-069, F-070, F-071, F-072, F-077, F-080, F-088, F-092, F-093, F-097. At T+10 add F-078, F-079, F-082, F-083. These ids and counts are from the 2026-12-14 recording; the 2026-12-12 drill had the same ids without F-097.
 
-Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from `DRILL-QUAKE-1` to `DRILL-QUAKE-2`.
+Eight facilities are exposed by both quakes: F-078, F-079, F-080, F-082, F-083, F-086, F-087 and F-096. At T+10 their `top_event_id` changes from the first quake's event id to the second's. Event ids end in the run id, the drill start to the second in UTC (`DRILL-QUAKE-1-20260115T180000`), so a second drill on the same deployment gets its own rows and cards.
 
-### What the operator sees
+### What EOC staff see
 
-- **Zone briefings**, above the dispatch cards: each zone's live counts (High, Elevated, occupants, open shelter spaces or "no shelter in zone") and the situation-report agent's newest report with the time it was written. A zone's report appears about 1.5 minutes after its first facility turns High, plus up to a minute for Lightning.
+- **Zone briefings**, above the cards: each zone's live counts (High, Elevated, occupants, open shelter spaces or "no shelter in zone") and the situation-report agent's newest report with the time it was written. A zone's report appears about 1.5 minutes after its first facility turns High, plus up to a minute for Lightning.
 - **Zone focus**: click a zone name and the map fits that zone's High facilities and outlines its cards. Esc releases it.
 - **Needs attention**, one line per zone, hidden when nothing is open: High facilities without a recommendation yet, cards awaiting a decision, and occupants beyond the open shelter spaces. Right after the quake the first item shows every High facility, and it falls as the cards arrive.
-- **Accept**: the click writes an `ACCEPT` to the `decisions` topic. The console reads decisions back (`/api/decisions`), so the card leaves "Awaiting decision" and still shows it as decided after a page reload. In the 2026-12-12 drill the operator recorded 8 Accepts between 12:59:43 and 13:17:53 PST.
+- **Accept**: the click writes an `ACCEPT` to the `decisions` topic. The console reads decisions back (`/api/decisions`), so the card leaves "Awaiting decision" and still shows it as decided after a page reload. In the 2026-12-12 drill EOC staff recorded 8 Accepts between 12:59:43 and 13:17:53 PST.
 
 ### Known limit: one report per zone per quake
 
@@ -193,7 +193,7 @@ uv run drill --drill --dry-run tmp/drill-dry-run   # one JSONL file per topic
 uv run console --fake tmp/drill-dry-run
 ```
 
-To rebuild the timeline, take a `uv run snapshot tmp/snaps/HHMMSS` every 30 seconds or so through a cloud drill (folder names in local wall time) and one `uv run snapshot tmp/snaps/final` after it, whose `decisions.jsonl` supplies the operator's decisions, then run this on one line (in PowerShell too):
+To rebuild the timeline, take a `uv run snapshot tmp/snaps/HHMMSS` every 30 seconds or so through a cloud drill (folder names in local wall time) and one `uv run snapshot tmp/snaps/final` after it, whose `decisions.jsonl` supplies EOC staff's decisions, then run this on one line (in PowerShell too):
 
 ```shell
 uv run python -m scripts.drill_timeline tmp/snaps data/drill-timeline --date 2026-12-12 --utc-offset -8 --first 124454 --last 132055 --decisions tmp/snaps/final/decisions.jsonl
@@ -225,6 +225,10 @@ Then, from about T+6:00, `/api/sitreps` returns one report per zone (three in th
 uv run python -c "import requests; [print(s['nws_zone'], s['report']) for s in requests.get('http://127.0.0.1:8000/api/sitreps').json()]"
 uv run python -c "import requests; print(requests.get('http://127.0.0.1:8000/api/decisions').json())"
 ```
+
+### Change a table's columns
+
+Tables are created with `CREATE TABLE IF NOT EXISTS`, so a new column reaches only a fresh deploy. The `structure_telemetry` columns `source`, `is_drill` and `run_id` and the `hazard_events` column `facility_id` are examples: an environment deployed before they were added keeps the old tables, so run `uv run destroy` and deploy again (the same commands work in PowerShell).
 
 ### Edit an agent's prompt
 
@@ -284,7 +288,7 @@ Makes one poll and writes `hazard_raw.jsonl` into that folder without producing 
 uv run drill --drill --with-road                # add the simulated road closure at T+25:00 on the drill clock
 ```
 
-`--speed`, `--seed-only` and `--resume` are described in sections 3 and 4. Without `--drill` the command prints a banner and exits. `--seed` and `--now` set the seed and the start of the drill clock. The timeline is in [the data model](data-model.md#drill-clock).
+`--speed`, `--seed-only` and `--resume` are described in sections 3 and 4. `--sensor-only` writes just the bridge telemetry and the sensor expiry rows, with no quakes, crews or shelters, for iterating on the sensor path at a high `--speed`. Without `--drill` the command prints a banner and exits. `--seed` and `--now` set the seed and the start of the drill clock. The timeline is in [the data model](data-model.md#drill-clock).
 
 ### Capture your own replay snapshot
 

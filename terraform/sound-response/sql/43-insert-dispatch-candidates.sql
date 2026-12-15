@@ -8,7 +8,7 @@
 INSERT INTO dispatch_candidates
 SELECT
   i.`key`, i.facility_id, i.event_id, i.`type`, i.lat, i.lon, i.criticality, i.occupancy, i.source, i.is_drill,
-  i.impacted_at, r.candidates, r.candidate_count
+  i.impacted_at, r.candidates, r.candidate_count, i.detail
 FROM impacted_facilities AS i
 JOIN facility_crew_ranking AS r
 ON i.facility_id = r.`key`;

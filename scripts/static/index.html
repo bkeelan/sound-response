@@ -8,18 +8,19 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <a class="skip" href="#dispatches">Skip to dispatch cards</a>
+  <a class="skip" href="#dispatches">Skip to recommendation cards</a>
   <div id="drill-banner" role="region" aria-label="Drill notice" hidden>DRILL IN PROGRESS &mdash; simulated events are marked DRILL</div>
   <header><h1>Sound Response dispatch console</h1><span id="status">connecting&hellip;</span>
-  <p id="lede">Simulated earthquake drill. Facilities at high risk get a crew recommendation from the AI agent; the duty officer accepts or rejects it.</p>
+  <p id="lede">Simulated earthquake drill. Facilities at High risk get a recommended crew from the dispatch agent; EOC staff accept or reject it.</p>
   </header>
   <div id="announce" class="sr-only" role="status"></div>
   <div id="headline" role="region" aria-label="Key numbers"></div>
   <main>
     <div id="map" role="region" aria-label="Map of facilities, crews and shelters"></div>
     <aside aria-label="Dispatch recommendations">
-      <section id="briefings"><details open><summary><h2>Zone briefings</h2></summary><p class="by">Situation-report agent (Claude): one line per zone from Flink&rsquo;s zone facts, no tools</p><div id="zones"></div></details></section>
-      <section><h2>Agent recommendations</h2><p class="by">Dispatch agent (Claude): reads live shelter space through the Real-Time Context Engine and proposes crews</p><div id="dispatches" tabindex="-1"></div></section>
+      <section id="facility-detail" aria-label="Facility detail" tabindex="-1" hidden></section>
+      <section id="briefings"><details open><summary><h2>Zone briefings</h2></summary><p class="by">Situation-report agent (Claude): one or two sentences per zone from Flink&rsquo;s zone facts, no tools</p><div id="zones"></div></details></section>
+      <section><h2>Agent recommendations</h2><p class="by">Dispatch agent (Claude): picks a shelter from live space through the Real-Time Context Engine and explains Flink&rsquo;s crew ranking</p><div id="dispatches" tabindex="-1"></div></section>
     </aside>
   </main>
   <footer id="attribution" hidden>Hazards: USGS, NWS</footer>

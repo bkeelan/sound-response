@@ -12,10 +12,13 @@
 -- (MAX / MIN keep per-group state), which is the cost of correct expiry; the state is one entry per
 -- exposure row. No sql.state-ttl, same reason as 31 (a TTL would evict long-lived exposures).
 --
--- Worst exposure and its event are found with one MAX over a packed string, 'rank|event_id|kind|source',
--- rank 2 for HIGH and 1 for LOW: the string order picks the worst rank first, then an arbitrary but stable
--- event among ties. That keeps top_event_id, top_kind and source consistent with each other, which three
--- independent MAXes would not. Event ids must not contain '|'; USGS ids and NWS urn:oid ids do not.
+-- Worst exposure and its event are found with one MAX over a packed string, 'rank|event_id|kind|source|detail',
+-- rank 3 for a HIGH that carries a detail, 2 for any other HIGH and 1 for LOW (a sensor-raised HIGH outranks a plain
+-- one so a competing HIGH with a higher-sorting event id cannot displace it and freeze the card without the reading): the string order picks the worst rank first, then an arbitrary but stable
+-- event among ties. That keeps top_event_id, top_kind, source and top_detail consistent with each other, which
+-- independent MAXes would not. Event ids must not contain '|'; USGS ids and NWS urn:oid ids do not, and neither does
+-- a sensor headline (29), the one place `detail` comes from. A NULL detail is packed as '' because CONCAT_WS skips
+-- NULL arguments and would shorten the string; NULLIF turns it back.
 --
 -- source / is_drill follow the top event (DRILL invariant). A facility with no active exposure has no
 -- event, so it is source 'NONE' and is_drill FALSE; the console labels drill state from active rows only.
@@ -44,6 +47,7 @@ CREATE OR ALTER MATERIALIZED TABLE facility_state (
   risk STRING,
   top_event_id STRING,
   top_kind STRING,
+  top_detail STRING,
   source STRING NOT NULL,
   is_drill BOOLEAN NOT NULL,
   since TIMESTAMP(3),
@@ -62,8 +66,8 @@ WITH worst AS (
   SELECT
     facility_id,
     MAX(CASE exposure
-      WHEN 'HIGH' THEN CONCAT_WS('|', '2', event_id, COALESCE(kind, ''), source)
-      WHEN 'LOW' THEN CONCAT_WS('|', '1', event_id, COALESCE(kind, ''), source)
+      WHEN 'HIGH' THEN CONCAT_WS('|', CASE WHEN detail IS NOT NULL THEN '3' ELSE '2' END, event_id, COALESCE(kind, ''), source, COALESCE(detail, ''))
+      WHEN 'LOW' THEN CONCAT_WS('|', '1', event_id, COALESCE(kind, ''), source, COALESCE(detail, ''))
     END) AS top,
     MIN(CASE WHEN exposure IN ('HIGH', 'LOW') THEN exposed_at END) AS since,
     MAX(CAST(`$rowtime` AS TIMESTAMP(3))) AS changed_at
@@ -80,13 +84,14 @@ SELECT
   f.criticality,
   f.occupancy,
   CASE
-    WHEN SPLIT_INDEX(w.top, '|', 0) = '2' THEN 'HIGH'
+    WHEN SPLIT_INDEX(w.top, '|', 0) IN ('2', '3') THEN 'HIGH'
     WHEN SPLIT_INDEX(w.top, '|', 0) = '1' AND f.criticality = 1 THEN 'HIGH'
     WHEN SPLIT_INDEX(w.top, '|', 0) = '1' THEN 'WATCH'
     ELSE 'OK'
   END AS risk,
   SPLIT_INDEX(w.top, '|', 1) AS top_event_id,
   NULLIF(SPLIT_INDEX(w.top, '|', 2), '') AS top_kind,
+  NULLIF(SPLIT_INDEX(w.top, '|', 4), '') AS top_detail,
   COALESCE(SPLIT_INDEX(w.top, '|', 3), 'NONE') AS source,
   COALESCE(SPLIT_INDEX(w.top, '|', 3) = 'SIMULATED', FALSE) AS is_drill,
   w.since,

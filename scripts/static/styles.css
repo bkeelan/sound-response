@@ -129,3 +129,25 @@ p.by { margin:0 0 6px; font-size:11px; color:var(--muted); }
 .briefing.focused { background:color-mix(in srgb, var(--accent) 10%, transparent); } .briefing.focused .zone-btn { color:var(--accent); }
 .card.zone-lit { outline:2px dashed var(--accent); outline-offset:-1px; border-radius:4px; background:color-mix(in srgb, var(--accent) 8%, var(--card)); }
 .briefing p.attention { color:var(--attention); font-size:11px; font-weight:600; }
+
+#facility-detail h2 { margin:0 0 2px; font-size:15px; } #facility-detail p { margin:2px 0; }
+.sensor-reason { font-weight:650; }
+.sensor-chart { width:100%; height:auto; display:block; margin-top:4px; }
+.sensor-chart .axis { stroke:var(--muted); stroke-width:1; } .sensor-chart .tick { fill:var(--muted); font-size:9px; }
+.sensor-chart .band { fill:var(--accent); opacity:.18; } .sensor-chart .bound { fill:none; stroke:var(--accent); stroke-width:1.5; stroke-dasharray:4 3; }
+.sensor-chart .reading { fill:none; stroke:var(--fg); stroke-width:1.5; } .sensor-chart .flag { fill:var(--high); stroke:var(--card); stroke-width:1; }
+.sensor-key span::before { content:""; display:inline-block; width:14px; height:0; margin-right:4px; vertical-align:middle; border-top:2px solid var(--fg); }
+.sensor-key .k-bound::before { border-top:2px dashed var(--accent); }
+.sensor-key .k-flag::before { width:7px; height:7px; border:0; background:var(--high); }
+.sensor-chart .reading-dot { fill:var(--fg); }
+#facility-detail:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+.sensor-chart .flag-label { fill:var(--fg); font-size:9px; font-weight:600; }
+.sensor-chart .flag { width:8px; height:8px; }
+/* A flagged bridge is a square outline around its risk dot: a shape, not only a colour. The dark ring plus white halo
+   reads on the map's light tiles in both themes, so it uses fixed colours rather than the theme tokens. */
+.sensor-flag-icon { border:2px solid #1d232b; box-shadow:0 0 0 1px #fff, inset 0 0 0 1px #fff; border-radius:2px; background:transparent; }
+.sensor-flag-icon:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+.sensor-sw { display:inline-block; width:10px; height:10px; border:2px solid #1d232b; box-shadow:0 0 0 1px #fff; margin:0 6px 0 8px; vertical-align:middle; }
+button.kpi { font:inherit; color:var(--fg); text-align:left; border:1px solid var(--btn-line); cursor:pointer; }
+button.kpi:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+button.kpi span { opacity:1; }

@@ -86,7 +86,8 @@ SELECT
   END AS severity,
   CAST(NULL AS ARRAY<STRING>) AS nws_zones,
   place AS headline,
-  CAST(TO_TIMESTAMP_LTZ(time_ms + 3600000, 3) AS TIMESTAMP(3)) AS expires_at
+  CAST(TO_TIMESTAMP_LTZ(time_ms + 3600000, 3) AS TIMESTAMP(3)) AS expires_at,
+  CAST(NULL AS STRING) AS facility_id
 FROM quakes
 UNION ALL
 SELECT
@@ -102,7 +103,8 @@ SELECT
   severity,
   ugc AS nws_zones,
   COALESCE(headline, event_name) AS headline,
-  CAST(expires_at AS TIMESTAMP(3)) AS expires_at
+  CAST(expires_at AS TIMESTAMP(3)) AS expires_at,
+  CAST(NULL AS STRING) AS facility_id
 FROM alerts
 UNION ALL
 SELECT
@@ -118,6 +120,7 @@ SELECT
   CAST('EXPIRED' AS STRING) AS severity,
   CAST(NULL AS ARRAY<STRING>) AS nws_zones,
   CAST(NULL AS STRING) AS headline,
-  fetched_at AS expires_at
+  fetched_at AS expires_at,
+  CAST(NULL AS STRING) AS facility_id
 FROM parsed
 WHERE shape = 'EXPIRY';

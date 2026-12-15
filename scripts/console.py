@@ -26,6 +26,7 @@ from pydantic import BaseModel
 
 from scripts import local_kafka
 from scripts.lightning_client import (
+    MAX_ROWS,
     CachedLightning,
     FakeLightning,
     LightningClient,
@@ -52,8 +53,61 @@ LATEST_BY = {
     "sitreps": "written_at",
     "decisions": "decided_at",
 }
+# The chart is anchored on the run's first flagged reading, not on "now": the live 60-reading window (5 minutes) slid
+# past a spike within minutes while its hazard stayed live for 15, so the headline quoted a reading the chart no longer
+# showed. Readings from SENSOR_BEFORE ahead of the flag to SENSOR_AFTER behind it are served (about 7 minutes at the
+# 5 s cadence); a run with no flag gets its newest SENSOR_NEWEST. Each Lightning query returns at most MAX_ROWS, so a
+# run longer than that is read in pages by ts, up to SENSOR_PAGES.
+SENSOR_BEFORE, SENSOR_AFTER, SENSOR_NEWEST, SENSOR_PAGES = 24, 60, 60, 5
 # A dispatch's status only moves forward (data-model.md: dispatches), so the higher rank is the newer version.
 STATUS_RANK = {"OFFERED": 0, "ACCEPTED": 1, "SUPERSEDED": 2}
+
+
+def _flagged(row: dict) -> bool:
+    return bool(row.get("by_ml") or row.get("by_rule"))
+
+
+def read_sensor_rows(read, facility_id: str, run_id: str | None = None) -> list[dict]:
+    """One bridge's readings of one run, newest first, paged by ts until the run's first flagged reading is behind us.
+
+    `read(where)` returns one Lightning page newest first (at most MAX_ROWS). Without `run_id` the newest reading's
+    run is used, so a drill re-run does not blend into the previous one's line. Paging stops at a short page (the
+    run's start), at a page with no flagged reading once an earlier page had one (the first flag then lies in the
+    pages already read), or at SENSOR_PAGES. A failed page ends the read with what is
+    already held; the chart is secondary data.
+    """
+    out: list[dict] = []
+    seen_flag = False
+    for _ in range(SENSOR_PAGES):
+        where = [("facility_id", "=", facility_id)] + ([("run_id", "=", run_id)] if run_id else [])
+        if out:
+            where.append(("ts", "<", out[-1]["ts"]))
+        try:
+            page = read(where)
+        except HTTPException:
+            if not out:
+                raise
+            break
+        if not page:
+            break
+        if not run_id:
+            run_id = page[0].get("run_id")
+            page = [r for r in page if r.get("run_id") == run_id]
+        out.extend(page)
+        has_flag = any(_flagged(r) for r in page)
+        if len(page) < MAX_ROWS or (seen_flag and not has_flag):
+            break
+        seen_flag = seen_flag or has_flag
+    return out
+
+
+def anchor_window(rows: list[dict]) -> list[dict]:
+    """The readings the chart shows, newest first: around the run's first flagged reading, else the newest few."""
+    flag = next((i for i, r in enumerate(reversed(rows)) if _flagged(r)), None)  # index from the oldest
+    if flag is None:
+        return rows[:SENSOR_NEWEST]
+    oldest_first = rows[::-1]
+    return oldest_first[max(0, flag - SENSOR_BEFORE) : flag + SENSOR_AFTER + 1][::-1]
 
 
 class DecisionIn(BaseModel):
@@ -167,6 +221,23 @@ def create_app(lightning, sink, *, fake: bool = False) -> FastAPI:
     @app.get("/api/state")
     def state():
         return [_facility_id(r) for r in latest("facility_state")]
+
+    @app.get("/api/sensors")
+    def sensors(facility_id: str, run_id: str | None = None):
+        # The page always passes run_id (parsed from the hazard id). Without it the newest run by ts wins, which is a
+        # convenience for ad-hoc calls, not something the page relies on.
+        # Append-only table, so the newest rows are the chart, not a newest-version-per-key collapse. Secondary data
+        # like sitreps: the page draws the chart beside a risk it already knows, so a missing table or a failed read
+        # is an empty chart, never an error banner.
+        try:
+            found = read_sensor_rows(
+                lambda where: rows("sensor_readings_scored", optional=True, where=where, order=("ts", "DESC")),
+                facility_id,
+                run_id,
+            )
+        except HTTPException:
+            return []
+        return anchor_window(found)
 
     @app.get("/api/zones")
     def zones():
